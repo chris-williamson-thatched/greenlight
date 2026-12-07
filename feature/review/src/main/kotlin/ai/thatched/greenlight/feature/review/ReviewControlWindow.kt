@@ -33,10 +33,12 @@ private val Track = Color(Brand.line)
 private val Accent = Color(Brand.accent)
 private val Ink = Color(Brand.ink)
 private val OnAccent = Color(Brand.bg)
+private val Muted = Color(Brand.muted)
+private val Highlight = Color(Brand.highlight)
 
 /**
- * Minimal review controls under the 3D view: section height (synced with the 3D handle),
- * normal flip, explode amount (synced with its handle) and the last measurement.
+ * Review controls under the 3D view. Every tool has a slider here paired with a handle in 3D:
+ * section height and explode amount; plus normal flip, the selected part's name and the last measurement.
  */
 @Composable
 fun ReviewControlWindow(
@@ -48,18 +50,19 @@ fun ReviewControlWindow(
     explode: Float,
     onExplode: (Float) -> Unit,
     measureLabel: String,
+    selectedLabel: String = "",
     modifier: Modifier = Modifier
 ) {
     Column(
         modifier
-            .width(560.dp)
+            .width(420.dp)
             .background(Panel, RoundedCornerShape(20.dp))
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Section $planeLabel", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(150.dp))
-            FractionSlider(planeFraction, onPlaneFraction, Modifier.width(280.dp))
+            BasicText("Section $planeLabel", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(118.dp))
+            FractionSlider(planeFraction, onPlaneFraction, Modifier.width(190.dp))
             Box(
                 Modifier.padding(start = 14.dp)
                     .background(if (flipped) Accent else Track, RoundedCornerShape(12.dp))
@@ -70,10 +73,14 @@ fun ReviewControlWindow(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Explode ${"%.2f".format(explode)}", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(150.dp))
-            FractionSlider(explode, onExplode, Modifier.width(280.dp))
+            BasicText("Explode ${"%.2f".format(explode)}", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(118.dp))
+            FractionSlider(explode, onExplode, Modifier.width(190.dp))
         }
-        BasicText(measureLabel, style = TextStyle(Accent, 28.sp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            BasicText("Part", style = TextStyle(Muted, 16.sp), modifier = Modifier.width(118.dp))
+            BasicText(selectedLabel.ifEmpty { "point at a part" }, style = TextStyle(if (selectedLabel.isEmpty()) Muted else Highlight, 18.sp))
+        }
+        BasicText(measureLabel, style = TextStyle(Accent, 26.sp))
     }
 }
 

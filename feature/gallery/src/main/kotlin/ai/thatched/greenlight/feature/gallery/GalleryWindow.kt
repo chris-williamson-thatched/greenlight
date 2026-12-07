@@ -63,7 +63,7 @@ fun GalleryWindow(state: LoadState, recent: List<AssetInfo>, onOpen: (AssetInfo)
 }
 
 @Composable
-private fun LoadBadge(badge: Badge) {
+internal fun LoadBadge(badge: Badge) {
     Box(
         Modifier
             .background(if (badge.warm) Accent else Tint, RoundedCornerShape(12.dp))
@@ -77,7 +77,7 @@ private fun LoadBadge(badge: Badge) {
 }
 
 @Composable
-private fun ProgressBar(fraction: Float) {
+internal fun ProgressBar(fraction: Float) {
     Box(
         Modifier
             .fillMaxWidth()

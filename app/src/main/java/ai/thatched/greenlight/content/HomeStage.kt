@@ -18,7 +18,15 @@ import ai.thatched.greenlight.core.spatial.PortalSectionController
 import ai.thatched.greenlight.core.data.AssetStore
 import ai.thatched.greenlight.core.data.GlbLoaderRepository
 import ai.thatched.greenlight.core.model.AssetInfo
-import ai.thatched.greenlight.feature.gallery.GalleryWindow
+import ai.thatched.greenlight.core.designsystem.BrandTokens
+import ai.thatched.greenlight.core.spatial.GazeAndRayHighlighter
+import ai.thatched.greenlight.core.spatial.StageRoot
+import ai.thatched.greenlight.feature.gallery.AssetGalleryWindow
+import ai.thatched.greenlight.feature.gallery.BundledModel
+import com.pico.spatial.core.ecs.resource.UnlitMaterial
+import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import ai.thatched.greenlight.feature.review.ReviewControlWindow
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
@@ -75,16 +83,31 @@ private val PORTAL_POS = Vector3(0f, 1.2f, -0.9f)
 // x -0.15: taps right of ~79% of the view raise no event (round 4), so keep the model's right corner left of it.
 private val MODEL_POS = Vector3(-0.15f, 0.75f, -1.5f)
 
-private fun modelTransform(z: Float) = TransformComponent().apply {
+private fun modelTransform(z: Float, s: Float) = TransformComponent().apply {
     setPosition(Vector3(MODEL_POS.x, MODEL_POS.y, z))
-    // 1:1 real size (M2): the GLB is in metres.
-    setScaleVector(Vector3(1f))
+    // 1:1 real size (M2): the GLB is in metres. Gallery models are fitted down to [Stage.fit] instead.
+    setScaleVector(Vector3(s))
     setEulerAngles(EulerAngles(0f, 30f, 0f))
 }
 private val PANEL_POS = Vector3(0f, 1.85f, -0.75f)
 private const val PANEL_ID = "review.controls"
-// Left of the portal, in front of it: entities outside the stage view footprint or the default head view are not seen.
-private val GALLERY_POS = Vector3(-0.275f, 1.61f, -0.7f)
+// Upper left, clear of the model (owner-M2: it covered it). The emulator view is ~0.7 m wide here, so 1.0-1.5 m spacing would put it off screen.
+private val GALLERY_POS = Vector3(-0.29f, 1.8f, -0.7f)
+private const val GALLERY_YAW = 0f
+/** Backdrop and floor (children of the portal world, no colliders): token colours instead of the black void. */
+private val BACKDROP_POS = Vector3(-0.1f, 1.2f, -2.6f)
+private const val BACKDROP_W = 3.6f
+private const val BACKDROP_H = 1.8f
+private val FLOOR_POS = Vector3(-0.1f, 0.45f, -1.6f)
+private const val FLOOR_W = 3.6f
+private const val FLOOR_D = 2.2f
+private val BUNDLED = listOf(
+    BundledModel("AntiqueCamera.glb", "Antique camera", "Maximillan Kamps / UX3D"),
+    BundledModel("Lantern.glb", "Lantern", "sbtron / Microsoft"),
+    BundledModel("SheenChair.glb", "Sheen chair", "Eric Chadwick / Wayfair")
+)
+/** Largest extent (m) a gallery model is scaled down to. */
+private const val GALLERY_FIT = 0.8f
 private const val GALLERY_ID = "gallery.window"
 private const val WARM_GAP_MS = 1500L
 /** Debug builds only: `adb shell am broadcast -a ai.thatched.greenlight.DEBUG_RESET` (no section, explode 0, reload). */
@@ -102,9 +125,15 @@ private class Stage {
     /** Reopens and places the model (set once the SpatialView content exists). */
     var reload: (suspend () -> Boolean)? = null
     val sectionHandle =
-        InputHandle("handle.section", 0.32f, PORTAL_POS.y, PORTAL_POS.z + 0.1f, Color4(0.22f, 0.85f, 0.54f, 1f), PLANE_MIN, PLANE_MAX)
+        InputHandle("handle.section", 0.32f, PORTAL_POS.y, PORTAL_POS.z + 0.1f, GazeAndRayHighlighter.token(BrandTokens.Dark.accent), PLANE_MIN, PLANE_MAX)
     val explodeHandle =
-        InputHandle("handle.explode", -0.32f, PORTAL_POS.y + 0.2f, PORTAL_POS.z + 0.1f, Color4(0.95f, 0.65f, 0.2f, 1f), 0f, 0.8f)
+        InputHandle("handle.explode", -0.32f, PORTAL_POS.y + 0.2f, PORTAL_POS.z + 0.1f, GazeAndRayHighlighter.token(BrandTokens.Dark.warn), 0f, 0.8f)
+    val highlighter = GazeAndRayHighlighter()
+    /** Model scale set by open(): 1 for the pushed model, fitted to [fit] for gallery models. */
+    var scale = 1f
+    var fit = 0f
+    /** Opens a bundled gallery model by asset id (set once the SpatialView content exists). */
+    var openBundled: (suspend (String) -> Boolean)? = null
 
     /** Perf scenario (scenario.txt = "perf"): plane sweep + explode + preset measure, no logs, no allocation. */
     var scenario = false
@@ -125,6 +154,9 @@ private class Stage {
             explode.setFactor(tri)
             explodeHandle.set(tri * 0.8f)
             scenarioCm = Vector3.distance(measureA, measureB) * 100f
+            // Highlighter on the frame path (T13): hover walks the parts, one every 0.5 s; swaps only, no allocation.
+            val n = highlighter.partCount
+            if (n > 0) highlighter.hover((((frameTimeNanos - t0) / 500_000_000L) % n).toInt())
         }
 
         override fun renderSubmit(frameTimeNanos: Long) {
@@ -161,8 +193,10 @@ fun HomeStage() {
     var flipped by remember { mutableStateOf(false) }
     var explode by remember { mutableFloatStateOf(0f) }
     var measureLabel by remember { mutableStateOf("Click two points to measure") }
-    val panel = panelSize(420.dp, 240.dp)
-    val galleryPanel = panelSize(260.dp, 300.dp)
+    var selectedLabel by remember { mutableStateOf("") }
+    var openId by remember { mutableStateOf<String?>(null) }
+    val panel = panelSize(420.dp, 270.dp)
+    val galleryPanel = panelSize(260.dp, 330.dp)
     // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
     // fixed scene (portal, handles, panels) and, once loaded, the model's de-quantized bounds, plus margin.
     var box by remember { mutableStateOf(stageBox(null)) }
@@ -196,6 +230,8 @@ fun HomeStage() {
         flipped = false
         applyExplode(0f, "reset")
         measureLabel = "Click two points to measure"
+        selectedLabel = ""
+        openId = null
         Log.i(TAG, "RESET section=off explode=0 readback=${stage.section?.readbackY()}")
         scope.launch { Log.i(TAG, "RESET_DONE reload=${stage.reload?.invoke()}") }
     }
@@ -260,6 +296,16 @@ fun HomeStage() {
                     )
                 }
                 .pointerInput(Unit) {
+                    // Ray hover: the pointer's targeted entity, walked up to its part. Never consumes, so taps still arrive.
+                    detectSpatialPointerEvent(ctx, TargetEntity.any { e -> isPartOf(e, stage.model) }) { events ->
+                        for (ev in events) {
+                            val i = stage.highlighter.partOf(ev.targetedEntity)
+                            if (stage.highlighter.hover(i) && i >= 0) Log.i(TAG, "HOVER part=${stage.highlighter.label(i)} pressed=${ev.pressed}")
+                        }
+                        false
+                    }
+                }
+                .pointerInput(Unit) {
                     detectSpatialTapGesture(ctx, TargetEntity.any { e -> stage.measure != null && isPartOf(e, stage.model) }) { tap ->
                         val m = stage.measure ?: return@detectSpatialTapGesture
                         val model = stage.model ?: return@detectSpatialTapGesture
@@ -272,6 +318,12 @@ fun HomeStage() {
                             ?: return@detectSpatialTapGesture
                         val local = model.convertPositionFrom(hitWorld, world)
                         val node = tap.targetEntity ?: model
+                        val part = stage.highlighter.partOf(node)
+                        if (part >= 0) {
+                            stage.highlighter.select(part)
+                            selectedLabel = stage.highlighter.label(part)
+                            Log.i(TAG, "SELECT part=$selectedLabel")
+                        }
                         val cm = m.click(node, local)
                         // Hit point in the part's own frame against its true bounds (5 mm tolerance): proves the tap landed on that part.
                         val partPt = node.convertPositionFrom(local, model)
@@ -313,14 +365,20 @@ fun HomeStage() {
                         },
                         explode = explode,
                         onExplode = { f -> applyExplode(f, "slider") },
-                        measureLabel = measureLabel
+                        measureLabel = measureLabel,
+                        selectedLabel = selectedLabel
                     )
                 }
                 AttachmentPanel(GALLERY_ID, galleryPanel, AttachmentPanelComponent.Alignment.CENTER) {
-                    GalleryWindow(
+                    AssetGalleryWindow(
+                        models = BUNDLED,
+                        openId = openId,
                         state = loadState,
-                        recent = recent,
-                        onOpen = { a -> Log.i(TAG, "gallery open ${a.name} (only the pushed model is on disk in M2)") }
+                        onOpen = { m ->
+                            Log.i(TAG, "GALLERY_OPEN id=${m.id}")
+                            openId = m.id
+                            scope.launch { Log.i(TAG, "GALLERY_PLACED id=${m.id} ok=${stage.openBundled?.invoke(m.id)}") }
+                        }
                     )
                 }
             }
@@ -334,6 +392,21 @@ fun HomeStage() {
             content.addEntity(world)
             stage.world = world
             stage.content = content
+
+            fun flat(w: Float, h: Float, token: Long, pos: Vector3, pitch: Float) = Entity().apply {
+                components.set(
+                    ModelComponent(
+                        MeshResource.createPlane(w, h, 0f),
+                        UnlitMaterial.create().apply { setBaseColor(GazeAndRayHighlighter.token(token)) }
+                    )
+                )
+                components.set(TransformComponent().apply { setPosition(pos); setEulerAngles(EulerAngles(pitch, 0f, 0f)) })
+                enabled = true
+            }
+            val backdrop = flat(BACKDROP_W, BACKDROP_H, BrandTokens.Dark.surface, BACKDROP_POS, 0f)
+            val floor = flat(FLOOR_W, FLOOR_D, BrandTokens.Dark.line, FLOOR_POS, -90f)
+            world.addChild(backdrop)
+            world.addChild(floor)
 
             val portal =
                 Entity().apply {
@@ -361,7 +434,7 @@ fun HomeStage() {
                 galleryEntity.components.set(
                     TransformComponent().apply {
                         setPosition(GALLERY_POS)
-                        setEulerAngles(EulerAngles(0f, 20f, 0f))
+                        setEulerAngles(EulerAngles(0f, GALLERY_YAW, 0f))
                     }
                 )
                 content.addEntity(galleryEntity)
@@ -370,6 +443,9 @@ fun HomeStage() {
 
             fun finishPlace(model: Entity) {
                 stage.model = model
+                stage.highlighter.attach(model)
+                selectedLabel = ""
+                Log.i(TAG, "HIGHLIGHT parts=${stage.highlighter.partCount} labels=${(0 until stage.highlighter.partCount).joinToString("|") { stage.highlighter.label(it) }}")
                 stage.explode.attach(model)
                 stage.measure =
                     MeasureController(model).also { m ->
@@ -387,7 +463,7 @@ fun HomeStage() {
                 wb?.let { (lo, hi) ->
                     val over = hi.z - (PORTAL_POS.z - PORTAL_CLEAR)
                     if (over > 0f) {
-                        model.components.set(modelTransform(MODEL_POS.z - over))
+                        model.components.set(modelTransform(MODEL_POS.z - over, stage.scale))
                         wb = Vector3(lo.x, lo.y, lo.z - over) to Vector3(hi.x, hi.y, hi.z - over)
                         Log.i(TAG, "model pushed back %.3f m behind the portal".format(over))
                     }
@@ -408,7 +484,7 @@ fun HomeStage() {
 
             fun root(model: Entity) {
                 model.setName("model")
-                model.components.set(modelTransform(MODEL_POS.z))
+                model.components.set(modelTransform(MODEL_POS.z, stage.scale))
                 model.enabled = true
             }
 
@@ -466,8 +542,11 @@ fun HomeStage() {
                 finishPlace(model)
             }
 
-            suspend fun open(file: File = modelFile, colliders: Boolean = true): Pair<Entity, List<MeasureController.Companion.PlannedCollider>>? {
-                val name = readExtra(ctx, "model-name.txt") ?: file.nameWithoutExtension
+            suspend fun open(
+                file: File = modelFile,
+                colliders: Boolean = true,
+                name: String = readExtra(ctx, "model-name.txt") ?: file.nameWithoutExtension
+            ): Pair<Entity, List<MeasureController.Companion.PlannedCollider>>? {
                 // The repository reads, hashes and parses off the main thread, then runs the SDK loader on IO.
                 val r = repo.load(file, name) { f -> Entity.load("file://" + f.absolutePath) }
                 recent = assets.recent(RECENT_ROWS)
@@ -476,6 +555,11 @@ fun HomeStage() {
                     return null
                 }
                 Log.i(TAG, "loaded ${file.name} (${file.length()} bytes) in ${r.loadMs} ms")
+                stage.scale = if (stage.fit > 0f) {
+                    modelBounds(r.value, r.value)?.let { (lo, hi) ->
+                        minOf(1f, stage.fit / maxOf(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1e-3f))
+                    } ?: 1f
+                } else 1f
                 Log.i(TAG, "LOAD_MS name=$name ms=${r.loadMs} warm=${r.warm} tris=${r.asset.metadata.triangleCount}")
                 // Collider shapes for 50k triangles: built one part per main-thread turn (T2: no block > 8 ms).
                 val plan = if (colliders) MeasureController.planColliders(r.value) else emptyList()
@@ -486,6 +570,7 @@ fun HomeStage() {
             val placeMode = readExtra(ctx, "place-mode.txt") ?: PLACE_MODE_DEFAULT
             val lowFile = File(modelFile.parentFile, modelFile.nameWithoutExtension + ".lod.glb")
             suspend fun openAndPlace(): Boolean {
+                stage.fit = 0f
                 when {
                     placeMode == "all" -> {
                         val (m, c) = open() ?: return false
@@ -520,6 +605,32 @@ fun HomeStage() {
             }
             Log.i(TAG, "place mode=$placeMode")
             stage.reload = { openAndPlace() }
+            // Bundled models ship in the APK; the loader reads files, so each is copied out once.
+            stage.openBundled = { id ->
+                val f = File(ctx.getExternalFilesDir(null), "gallery/$id")
+                withContext(Dispatchers.IO) {
+                    if (!f.isFile) {
+                        f.parentFile?.mkdirs()
+                        ctx.assets.open("gallery/$id").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+                    }
+                }
+                stage.fit = GALLERY_FIT
+                val r = open(f, name = id.removeSuffix(".glb"))
+                if (r == null) false else { placeParts(r.first, r.second, null); true }
+            }
+
+            // Desk snap: on a scene plane at desk height the stage moves to it (handles and panels stay put).
+            scope.launch {
+                val snap = StageRoot.resolve()
+                Log.i(TAG, "STAGE_ROOT src=${snap.source} y=%.3f detail=${snap.detail}".format(snap.y))
+                if (snap.source != "plane") return@launch
+                val dy = snap.y - StageRoot.FALLBACK_Y
+                for (e in listOf(portal, world)) {
+                    val t = e.components.get(TransformComponent::class.java) ?: continue
+                    val p0 = t.position
+                    t.setPosition(Vector3(p0.x, p0.y + dy, p0.z))
+                }
+            }
 
             scope.launch {
                 if (!openAndPlace()) return@launch
@@ -584,7 +695,9 @@ private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
 private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float> {
     val pts = mutableListOf(
         Vector3(-0.7f, PORTAL_POS.y - 0.7f, PORTAL_POS.z), Vector3(0.7f, PORTAL_POS.y + 0.7f, PORTAL_POS.z),
-        Vector3(GALLERY_POS.x - 0.25f, GALLERY_POS.y, GALLERY_POS.z), PANEL_POS
+        Vector3(GALLERY_POS.x - 0.25f, GALLERY_POS.y - 0.2f, GALLERY_POS.z), PANEL_POS,
+        Vector3(BACKDROP_POS.x - BACKDROP_W / 2f, BACKDROP_POS.y + BACKDROP_H / 2f, BACKDROP_POS.z),
+        Vector3(BACKDROP_POS.x + BACKDROP_W / 2f, FLOOR_POS.y, FLOOR_POS.z + FLOOR_D / 2f)
     )
     model?.let { pts += it.first; pts += it.second }
     val cy = PORTAL_POS.y
