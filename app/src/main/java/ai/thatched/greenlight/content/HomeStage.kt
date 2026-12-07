@@ -72,6 +72,15 @@ private const val TAG = "Greenlight"
 private const val PLANE_MIN = -0.4f
 private const val PLANE_MAX = 0.4f
 private val PORTAL_POS = Vector3(0f, 1.2f, -0.9f)
+// x -0.15: taps right of ~79% of the view raise no event (round 4), so keep the model's right corner left of it.
+private val MODEL_POS = Vector3(-0.15f, 0.75f, -1.5f)
+
+private fun modelTransform(z: Float) = TransformComponent().apply {
+    setPosition(Vector3(MODEL_POS.x, MODEL_POS.y, z))
+    // 1:1 real size (M2): the GLB is in metres.
+    setScaleVector(Vector3(1f))
+    setEulerAngles(EulerAngles(0f, 30f, 0f))
+}
 private val PANEL_POS = Vector3(0f, 1.85f, -0.75f)
 private const val PANEL_ID = "review.controls"
 // Left of the portal, in front of it: entities outside the stage view footprint or the default head view are not seen.
@@ -372,7 +381,19 @@ fun HomeStage() {
                         stage.measureA = b.min
                         stage.measureB = b.max
                     }
-                box = stageBox(modelBounds(model, world))
+                var wb = modelBounds(model, world)
+                // The portal clips and blocks taps on anything in front of its window, so push the model back
+                // until its nearest point sits behind the window (round 4: a 1 m cube's near corner stuck out).
+                wb?.let { (lo, hi) ->
+                    val over = hi.z - (PORTAL_POS.z - PORTAL_CLEAR)
+                    if (over > 0f) {
+                        model.components.set(modelTransform(MODEL_POS.z - over))
+                        wb = Vector3(lo.x, lo.y, lo.z - over) to Vector3(hi.x, hi.y, hi.z - over)
+                        Log.i(TAG, "model pushed back %.3f m behind the portal".format(over))
+                    }
+                }
+                box = stageBox(wb)
+                if (debug) wb?.let { Log.i(TAG, "STAGE_BOUNDS lo=${it.first} hi=${it.second}") }
                 Log.i(TAG, "stage box w=%.3f h=%.3f d=%.3f m".format(box.first, box.second, box.third))
                 Log.i(TAG, "explode parts=${stage.explode.partCount}")
                 for (line in stage.explode.attachLog) Log.i(TAG, "EXPLODE_DIR $line")
@@ -387,14 +408,7 @@ fun HomeStage() {
 
             fun root(model: Entity) {
                 model.setName("model")
-                model.components.set(
-                    TransformComponent().apply {
-                        setPosition(Vector3(0f, 0.75f, -1.5f))
-                        // 1:1 real size (M2): the GLB is in metres.
-                        setScaleVector(Vector3(1f))
-                        setEulerAngles(EulerAngles(0f, 30f, 0f))
-                    }
-                )
+                model.components.set(modelTransform(MODEL_POS.z))
                 model.enabled = true
             }
 
@@ -539,6 +553,8 @@ private fun readExtra(ctx: android.content.Context, name: String): String? =
     runCatching { File(ctx.getExternalFilesDir(null), name).readText().trim() }.getOrNull()
 
 private const val BOX_MARGIN = 0.15f
+/** Gap (m) kept between the model's nearest point and the portal window. */
+private const val PORTAL_CLEAR = 0.03f
 
 /** Stage-space min/max of every part's de-quantized vertex bounds (8 corners each), or null. */
 private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
