@@ -366,7 +366,8 @@ fun HomeStage() {
                         explode = explode,
                         onExplode = { f -> applyExplode(f, "slider") },
                         measureLabel = measureLabel,
-                        selectedLabel = selectedLabel
+                        selectedLabel = selectedLabel,
+                        debugLog = if (debug) { line -> Log.i(TAG, line) } else null
                     )
                 }
                 AttachmentPanel(GALLERY_ID, galleryPanel, AttachmentPanelComponent.Alignment.CENTER) {

@@ -21,7 +21,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,10 +54,34 @@ fun ReviewControlWindow(
     onExplode: (Float) -> Unit,
     measureLabel: String,
     selectedLabel: String = "",
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    debugLog: ((String) -> Unit)? = null
 ) {
+    // Debug builds: log each slider's bounds and every press in panel px, so test drivers can map panel -> screen
+    // from logged positions (no image search).
+    var root: LayoutCoordinates? = null
+    fun bounds(name: String): Modifier =
+        if (debugLog == null) Modifier
+        else Modifier.onGloballyPositioned { c ->
+            root?.takeIf { it.isAttached }?.localBoundingBoxOf(c)?.let { b ->
+                debugLog("SLIDER_BOUNDS name=$name l=%.1f t=%.1f r=%.1f b=%.1f".format(b.left, b.top, b.right, b.bottom))
+            }
+        }
     Column(
         modifier
+            .then(
+                if (debugLog == null) Modifier
+                else Modifier.onGloballyPositioned { root = it }.pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val e = awaitPointerEvent(PointerEventPass.Initial)
+                            e.changes.firstOrNull { it.pressed && !it.previousPressed }?.let {
+                                debugLog("PANEL_TAP x=%.1f y=%.1f w=%d h=%d".format(it.position.x, it.position.y, size.width, size.height))
+                            }
+                        }
+                    }
+                }
+            )
             .width(420.dp)
             .background(Panel, RoundedCornerShape(20.dp))
             .padding(horizontal = 20.dp, vertical = 14.dp),
@@ -62,7 +89,7 @@ fun ReviewControlWindow(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("Section $planeLabel", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(118.dp))
-            FractionSlider(planeFraction, onPlaneFraction, Modifier.width(190.dp))
+            FractionSlider(planeFraction, onPlaneFraction, Modifier.width(190.dp).then(bounds("section")))
             Box(
                 Modifier.padding(start = 14.dp)
                     .background(if (flipped) Accent else Track, RoundedCornerShape(12.dp))
@@ -74,7 +101,7 @@ fun ReviewControlWindow(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("Explode ${"%.2f".format(explode)}", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(118.dp))
-            FractionSlider(explode, onExplode, Modifier.width(190.dp))
+            FractionSlider(explode, onExplode, Modifier.width(190.dp).then(bounds("explode")))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("Part", style = TextStyle(Muted, 16.sp), modifier = Modifier.width(118.dp))
