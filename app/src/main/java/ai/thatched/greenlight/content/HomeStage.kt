@@ -130,7 +130,8 @@ fun HomeStage() {
         stage.sectionHandle.set(clamped)
         planeY = clamped
         val back = stage.section?.readbackY() ?: Float.NaN
-        Log.i(TAG, "plane y=%.4f slider=%.4f readback=%.4f src=%s".format(clamped, clamped, back, source))
+        // slider = value the UI state holds (what the slider shows); readback = clipping plane position read from the portal.
+        Log.i(TAG, "plane input=%.4f slider=%.4f readback=%.4f src=%s".format(y, planeY, back, source))
     }
 
     fun applyExplode(f: Float, source: String) {
@@ -209,6 +210,7 @@ fun HomeStage() {
                             if (cm != null) {
                                 measureLabel = "%.1f cm".format(cm)
                                 Log.i(TAG, "MEASURE_RESULT %.1f cm".format(cm))
+                                Log.i(TAG, "MEASURE_RAW snapped=%.2f cm raw=%.2f cm".format(cm, m.lastRawCm))
                             } else measureLabel = "Click the second point"
                         }
                     },

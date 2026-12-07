@@ -18,6 +18,10 @@ import com.pico.spatial.core.math.Vector3
  */
 class MeasureController(private val model: Entity) {
     private var first: Vector3? = null
+    private var firstRaw: Vector3? = null
+    /** Distance in cm between the unsnapped hit points of the last completed pair (logging only). */
+    var lastRawCm = Float.NaN
+        private set
     var lastCm = Float.NaN
         private set
 
@@ -30,15 +34,19 @@ class MeasureController(private val model: Entity) {
         val a = first
         if (a == null) {
             first = p
+            firstRaw = pointModel
             return null
         }
         first = null
+        firstRaw?.let { lastRawCm = Vector3.distance(it, pointModel) * 100f }
+        firstRaw = null
         lastCm = Vector3.distance(a, p) * 100f
         return lastCm
     }
 
     fun reset() {
         first = null
+        firstRaw = null
     }
 
     /** Snaps to the nearest bbox corner only when the hit is within [SNAP_M] of it; otherwise the true hit point. */
