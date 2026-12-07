@@ -27,6 +27,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
@@ -314,19 +315,7 @@ fun HomeStage() {
                 Log.i(TAG, "gallery window attached at $GALLERY_POS")
             } ?: Log.w(TAG, "gallery window entity missing")
 
-            fun place(model: Entity, colliders: List<MeasureController.Companion.PlannedCollider>) {
-                Trace.beginSection("GL/place")
-                model.setName("model")
-                model.components.set(
-                    TransformComponent().apply {
-                        setPosition(Vector3(0f, 0.75f, -1.5f))
-                        // 1:1 real size (M2): the GLB is in metres.
-                        setScaleVector(Vector3(1f))
-                        setEulerAngles(EulerAngles(0f, 30f, 0f))
-                    }
-                )
-                model.enabled = true
-                world.addChild(model)
+            fun finishPlace(model: Entity) {
                 stage.model = model
                 stage.explode.attach(model)
                 stage.measure =
@@ -337,37 +326,138 @@ fun HomeStage() {
                         stage.measureA = b.min
                         stage.measureB = b.max
                     }
-                MeasureController.applyColliders(colliders)
-                Trace.endSection()
                 Log.i(TAG, "explode parts=${stage.explode.partCount}")
                 for (line in stage.explode.attachLog) Log.i(TAG, "EXPLODE_DIR $line")
             }
 
-            suspend fun open(): Pair<Entity, List<MeasureController.Companion.PlannedCollider>>? {
-                val name = readExtra(ctx, "model-name.txt") ?: modelFile.nameWithoutExtension
+            fun root(model: Entity) {
+                model.setName("model")
+                model.components.set(
+                    TransformComponent().apply {
+                        setPosition(Vector3(0f, 0.75f, -1.5f))
+                        // 1:1 real size (M2): the GLB is in metres.
+                        setScaleVector(Vector3(1f))
+                        setEulerAngles(EulerAngles(0f, 30f, 0f))
+                    }
+                )
+                model.enabled = true
+            }
+
+            /** place-mode "all": the whole model enters the scene in one frame (M2 round 1). */
+            fun placeAll(model: Entity, colliders: List<MeasureController.Companion.PlannedCollider>) {
+                Trace.beginSection("GL/place")
+                stage.model?.destroy()
+                root(model)
+                world.addChild(model)
+                MeasureController.applyColliders(colliders)
+                Trace.endSection()
+                finishPlace(model)
+            }
+
+            /**
+             * place-mode "parts" (T2): the SDK uploads a mesh in the frame it enters the scene, so the
+             * model's parts go in one per frame, then their colliders one per frame. [low] (LOD-first)
+             * is a model already on stage whose parts are swapped out by name as the full parts arrive.
+             */
+            suspend fun placeParts(model: Entity, colliders: List<MeasureController.Companion.PlannedCollider>, low: Entity?) {
+                val parts = model.getChildren().toList()
+                model.removeAllChildren()
+                root(model)
+                withFrameNanos { }
+                Trace.beginSection("GL/placeRoot")
+                world.addChild(model)
+                Trace.endSection()
+                val lowParts = low?.getChildren()?.associateBy { it.getName() }.orEmpty()
+                for (part in parts) {
+                    withFrameNanos { }
+                    Trace.beginSection("GL/placePart")
+                    model.addChild(part)
+                    lowParts[part.getName()]?.enabled = false
+                    Trace.endSection()
+                }
+                val old = stage.model
+                if (old != null && old !== low) {
+                    withFrameNanos { }
+                    Trace.beginSection("GL/destroyOld")
+                    old.destroy()
+                    Trace.endSection()
+                }
+                for (c in colliders) {
+                    withFrameNanos { }
+                    Trace.beginSection("GL/placeCollider")
+                    MeasureController.applyColliders(listOf(c))
+                    Trace.endSection()
+                }
+                if (low != null) {
+                    withFrameNanos { }
+                    Trace.beginSection("GL/destroyLow")
+                    low.destroy()
+                    Trace.endSection()
+                }
+                finishPlace(model)
+            }
+
+            suspend fun open(file: File = modelFile, colliders: Boolean = true): Pair<Entity, List<MeasureController.Companion.PlannedCollider>>? {
+                val name = readExtra(ctx, "model-name.txt") ?: file.nameWithoutExtension
                 // The repository reads, hashes and parses off the main thread, then runs the SDK loader on IO.
-                val r = repo.load(modelFile, name) { f -> Entity.load("file://" + f.absolutePath) }
+                val r = repo.load(file, name) { f -> Entity.load("file://" + f.absolutePath) }
                 recent = assets.recent(RECENT_ROWS)
                 if (r == null) {
-                    Log.e(TAG, "load failed: ${modelFile.absolutePath} state=${repo.state.value}")
+                    Log.e(TAG, "load failed: ${file.absolutePath} state=${repo.state.value}")
                     return null
                 }
-                Log.i(TAG, "loaded ${modelFile.name} (${modelFile.length()} bytes) in ${r.loadMs} ms")
+                Log.i(TAG, "loaded ${file.name} (${file.length()} bytes) in ${r.loadMs} ms")
                 Log.i(TAG, "LOAD_MS name=$name ms=${r.loadMs} warm=${r.warm} tris=${r.asset.metadata.triangleCount}")
                 // Collider shapes for 50k triangles: built one part per main-thread turn (T2: no block > 8 ms).
-                val plan = MeasureController.planColliders(r.value)
+                val plan = if (colliders) MeasureController.planColliders(r.value) else emptyList()
                 return r.value to plan
             }
 
+            // place-mode.txt: "all" (one frame), "parts" (default, one part per frame) or "lod" (low LOD first).
+            val placeMode = readExtra(ctx, "place-mode.txt") ?: PLACE_MODE_DEFAULT
+            val lowFile = File(modelFile.parentFile, modelFile.nameWithoutExtension + ".lod.glb")
+            suspend fun openAndPlace(): Boolean {
+                when {
+                    placeMode == "all" -> {
+                        val (m, c) = open() ?: return false
+                        placeAll(m, c)
+                    }
+                    placeMode == "lod" && lowFile.isFile -> {
+                        // Colliders come from the low LOD (a quarter of the triangles to cook), moved onto
+                        // the full parts by node name once those are in.
+                        val (lo, loPlan) = open(lowFile) ?: return false
+                        placeParts(lo, emptyList(), null)
+                        val (hi, _) = open(colliders = false) ?: return false
+                        val hiParts = hi.getChildren().associateBy { it.getName() }
+                        // A low LOD left over from another model must never lend it colliders.
+                        val match = hiParts.keys == lo.getChildren().map { it.getName() }.toSet()
+                        val plan =
+                            if (match) {
+                                loPlan.mapNotNull { c ->
+                                    hiParts[c.node.getName()]?.let { MeasureController.Companion.PlannedCollider(it, c.shape, c.log) }
+                                }
+                            } else {
+                                Log.w(TAG, "LOD parts do not match ${modelFile.name}; colliders from the full model")
+                                MeasureController.planColliders(hi)
+                            }
+                        placeParts(hi, plan, lo)
+                    }
+                    else -> {
+                        val (m, c) = open() ?: return false
+                        placeParts(m, c, null)
+                    }
+                }
+                return true
+            }
+            Log.i(TAG, "place mode=$placeMode")
+
             scope.launch {
-                open()?.let { (m, c) -> place(m, c) } ?: return@launch
+                if (!openAndPlace()) return@launch
                 // autoreload = N: reopen the same file N times (warm-load test and owner shot).
                 val reloads = readExtra(ctx, "autoreload")?.toIntOrNull() ?: 0
                 repeat(reloads) {
                     delay(WARM_GAP_MS)
-                    val (next, plan) = open() ?: return@launch
-                    stage.model?.destroy()
-                    place(next, plan)
+                    if (!openAndPlace()) return@launch
                 }
             }
         }
@@ -387,6 +477,7 @@ private fun Float.pxToMeter(density: Density, converter: PhysicalLengthConverter
     with(density) { converter.dpToLength(this@pxToMeter.toDp(), LengthUnit.Meters) }
 
 private const val RECENT_ROWS = 4
+private const val PLACE_MODE_DEFAULT = "lod"
 
 private fun readExtra(ctx: android.content.Context, name: String): String? =
     runCatching { File(ctx.getExternalFilesDir(null), name).readText().trim() }.getOrNull()
