@@ -1,0 +1,139 @@
+package ai.thatched.greenlight.content
+
+import ai.thatched.greenlight.core.designsystem.BrandTokens
+import ai.thatched.greenlight.core.model.AssetInfo
+import ai.thatched.greenlight.core.model.Measurement
+import ai.thatched.greenlight.core.model.NoteSource
+import ai.thatched.greenlight.core.model.Point3
+import ai.thatched.greenlight.core.model.Review
+import ai.thatched.greenlight.core.model.ReviewNote
+import ai.thatched.greenlight.core.model.ReviewStatus
+import ai.thatched.greenlight.core.spatial.GazeAndRayHighlighter
+import ai.thatched.greenlight.feature.review.StampConfirmBanner
+import ai.thatched.greenlight.feature.review.StampGestureRecognizer
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.Build
+import android.os.SystemClock
+import android.util.Log
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.pico.spatial.core.ecs.Entity
+import com.pico.spatial.core.ecs.ModelComponent
+import com.pico.spatial.core.ecs.TransformComponent
+import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.UnlitMaterial
+import com.pico.spatial.core.math.Vector3
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+const val ACTION_DEBUG_NOTE = "ai.thatched.greenlight.DEBUG_NOTE"
+private const val PIN = 0.012f
+
+/** M4 review session: one Review per opened asset, notes pinned to the last tapped part + point, stamp, export. */
+object M4Session {
+    private val reviews = LinkedHashMap<String, Review>()
+    var review: Review? = null; private set
+    private var lastModel: Entity? = null
+    private var lastNode = ""
+    private var lastPoint = Point3(0f, 0f, 0f)
+    val recognizer = StampGestureRecognizer(600) { Log.i(TAG, it) }
+    var armed by mutableStateOf(false)
+    var stamped by mutableStateOf<String?>(null)
+    var exportCount by mutableIntStateOf(0)
+    var exportStatus by mutableStateOf("")
+    var endpoint = "http://10.0.2.2:8787/v1/github/issues"
+
+    fun begin(asset: AssetInfo) {
+        review = Review(asset).also { reviews[asset.name] = it }
+        recognizer.reset(); armed = false; stamped = null
+        Log.i(TAG, "REVIEW_BEGIN asset=${asset.name}")
+    }
+
+    fun clear() { reviews.clear(); exportCount = 0; exportStatus = "" }
+
+    fun tapped(model: Entity, node: Entity, local: Vector3) {
+        lastModel = model; lastNode = node.getName(); lastPoint = Point3(local.x, local.y, local.z)
+    }
+
+    fun measured(label: String, cm: Float) { review?.addMeasurement(Measurement(label.ifEmpty { "Distance" }, cm)) }
+
+    fun note(text: String, source: NoteSource, keep: Boolean) {
+        val r = review ?: return
+        r.addNote(ReviewNote(lastNode.ifEmpty { "root" }, lastPoint, text, source, keep))
+        lastModel?.addChild(Entity().apply {
+            setName("note.pin")
+            components.set(ModelComponent(MeshResource.createBox(Vector3(PIN, PIN, PIN), PIN * 0.5f),
+                UnlitMaterial.create().apply { setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.accent)) }))
+            components.set(TransformComponent().apply { setPosition(Vector3(lastPoint.x, lastPoint.y, lastPoint.z)) })
+        })
+        Log.i(TAG, "NOTE_PINNED node=$lastNode point=$lastPoint source=$source keep=$keep notes=${r.notes.size}")
+    }
+
+    private fun sync() {
+        armed = recognizer.state is StampGestureRecognizer.State.PendingStamp
+        stamped = (review?.status as? ReviewStatus.Stamped)?.verdict?.label
+        exportCount = reviews.values.count { it.status is ReviewStatus.Stamped }
+    }
+
+    @Composable
+    fun Rows(bounds: (String) -> Modifier, debug: Boolean) {
+        val scope = rememberCoroutineScope()
+        val ctx = LocalContext.current
+        DisposableEffect(Unit) {
+            if (!debug) return@DisposableEffect onDispose { }
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    i.getStringExtra("endpoint")?.let { endpoint = it }
+                    i.getStringExtra("text")?.let {
+                        note(it, if (i.getBooleanExtra("voice", false)) NoteSource.Voice else NoteSource.Typed, i.getBooleanExtra("keep", true))
+                    }
+                }
+            }
+            val f = IntentFilter(ACTION_DEBUG_NOTE)
+            if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, f)
+            onDispose { ctx.unregisterReceiver(receiver) }
+        }
+        StampConfirmBanner(
+            armed = armed,
+            stampedLabel = stamped,
+            onPress = {
+                recognizer.press(SystemClock.uptimeMillis())
+                scope.launch {
+                    while (recognizer.state is StampGestureRecognizer.State.Holding) {
+                        delay(16); recognizer.tick(SystemClock.uptimeMillis()); sync()
+                    }
+                }
+            },
+            onRelease = { recognizer.release(SystemClock.uptimeMillis()); sync() },
+            onConfirm = { review?.let { recognizer.confirm(it, System.currentTimeMillis()) }; sync() },
+            holdModifier = bounds("stamp"),
+            confirmModifier = bounds("confirm")
+        )
+        ExportReportWindow(exportCount, exportStatus, onExport = {
+            val todo = reviews.values.filter { it.status is ReviewStatus.Stamped }
+            Log.i(TAG, "EXPORT_START n=${todo.size} endpoint=$endpoint")
+            scope.launch {
+                var ok = 0
+                for (r in todo) {
+                    val (code, number) = withContext(Dispatchers.IO) { runCatching { IssueExporter.post(endpoint, r) }.getOrDefault(-1 to -1) }
+                    if (code == 201) ok++
+                    Log.i(TAG, "EXPORT_ISSUE asset=${r.asset.name} status=$code number=$number")
+                }
+                exportStatus = "$ok/${todo.size} issues filed"
+                Log.i(TAG, "EXPORT_DONE ok=$ok n=${todo.size}")
+            }
+        }, buttonModifier = bounds("export"))
+    }
+}

@@ -55,7 +55,8 @@ fun ReviewControlWindow(
     measureLabel: String,
     selectedLabel: String = "",
     modifier: Modifier = Modifier,
-    debugLog: ((String) -> Unit)? = null
+    debugLog: ((String) -> Unit)? = null,
+    extra: (@Composable (bounds: (String) -> Modifier) -> Unit)? = null
 ) {
     // Debug builds: log each slider's bounds and every press in panel px, so test drivers can map panel -> screen
     // from logged positions (no image search).
@@ -108,6 +109,7 @@ fun ReviewControlWindow(
             BasicText(selectedLabel.ifEmpty { "point at a part" }, style = TextStyle(if (selectedLabel.isEmpty()) Muted else Highlight, 18.sp))
         }
         BasicText(measureLabel, style = TextStyle(Accent, 26.sp))
+        extra?.invoke(::bounds)
     }
 }
 

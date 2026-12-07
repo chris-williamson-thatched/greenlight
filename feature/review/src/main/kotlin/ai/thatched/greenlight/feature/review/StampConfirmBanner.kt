@@ -1,0 +1,59 @@
+package ai.thatched.greenlight.feature.review
+
+import ai.thatched.greenlight.core.designsystem.BrandTokens
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+private val Brand = BrandTokens.Dark
+
+/**
+ * Stamp row: hold the button for 600 ms (StampGestureRecognizer arms), then tap Confirm to stamp.
+ * Once stamped the whole row turns into the verdict banner. Short presses and double taps never stamp.
+ */
+@Composable
+fun StampConfirmBanner(
+    armed: Boolean,
+    stampedLabel: String?,
+    onPress: () -> Unit,
+    onRelease: () -> Unit,
+    onConfirm: () -> Unit,
+    holdModifier: Modifier = Modifier,
+    confirmModifier: Modifier = Modifier
+) {
+    if (stampedLabel != null) {
+        Box(Modifier.background(Color(Brand.accent), RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 8.dp)) {
+            BasicText(stampedLabel, style = TextStyle(Color(Brand.bg), 26.sp))
+        }
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(
+            holdModifier
+                .background(Color(if (armed) Brand.highlight else Brand.line), RoundedCornerShape(12.dp))
+                .pointerInput(Unit) { detectTapGestures(onPress = { onPress(); tryAwaitRelease(); onRelease() }) }
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            BasicText(if (armed) "Release, then confirm" else "Hold to greenlight", style = TextStyle(Color(Brand.ink), 16.sp))
+        }
+        Box(
+            Modifier.padding(start = 14.dp).then(confirmModifier)
+                .background(Color(if (armed) Brand.accent else Brand.surface), RoundedCornerShape(12.dp))
+                .pointerInput(Unit) { detectTapGestures { onConfirm() } }
+                .padding(horizontal = 16.dp, vertical = 10.dp)
+        ) {
+            BasicText("Confirm", style = TextStyle(Color(if (armed) Brand.bg else Brand.muted), 16.sp))
+        }
+    }
+}

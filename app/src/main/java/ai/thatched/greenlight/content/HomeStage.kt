@@ -74,7 +74,7 @@ import com.pico.spatial.ui.platform.PhysicalLengthConverter
 import java.io.File
 import kotlinx.coroutines.launch
 
-private const val TAG = "Greenlight"
+internal const val TAG = "Greenlight"
 
 /** Section plane travel (portal-relative metres) shared by the handle and the slider. */
 private const val PLANE_MIN = -0.4f
@@ -104,7 +104,8 @@ private const val FLOOR_D = 2.2f
 private val BUNDLED = listOf(
     BundledModel("AntiqueCamera.glb", "Antique camera", "Maximillan Kamps / UX3D"),
     BundledModel("Lantern.glb", "Lantern", "sbtron / Microsoft"),
-    BundledModel("SheenChair.glb", "Sheen chair", "Eric Chadwick / Wayfair")
+    BundledModel("SheenChair.glb", "Sheen chair", "Eric Chadwick / Wayfair"),
+    BundledModel("FilterBottle.glb", "Filter bottle", "Microsoft (base) / Thatched, CC0-1.0")
 )
 /** Largest extent (m) a gallery model is scaled down to. */
 private const val GALLERY_FIT = 0.8f
@@ -195,7 +196,7 @@ fun HomeStage() {
     var measureLabel by remember { mutableStateOf("Click two points to measure") }
     var selectedLabel by remember { mutableStateOf("") }
     var openId by remember { mutableStateOf<String?>(null) }
-    val panel = panelSize(420.dp, 270.dp)
+    val panel = panelSize(420.dp, 400.dp)
     val galleryPanel = panelSize(260.dp, 330.dp)
     // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
     // fixed scene (portal, handles, panels) and, once loaded, the model's de-quantized bounds, plus margin.
@@ -232,6 +233,7 @@ fun HomeStage() {
         measureLabel = "Click two points to measure"
         selectedLabel = ""
         openId = null
+        M4Session.clear()
         Log.i(TAG, "RESET section=off explode=0 readback=${stage.section?.readbackY()}")
         scope.launch { Log.i(TAG, "RESET_DONE reload=${stage.reload?.invoke()}") }
     }
@@ -324,6 +326,7 @@ fun HomeStage() {
                             selectedLabel = stage.highlighter.label(part)
                             Log.i(TAG, "SELECT part=$selectedLabel")
                         }
+                        M4Session.tapped(model, node, local)
                         val cm = m.click(node, local)
                         // Hit point in the part's own frame against its true bounds (5 mm tolerance): proves the tap landed on that part.
                         val partPt = node.convertPositionFrom(local, model)
@@ -344,6 +347,7 @@ fun HomeStage() {
                         )
                         if (cm != null) {
                             measureLabel = "%.1f cm".format(cm)
+                            M4Session.measured(selectedLabel, cm)
                             Log.i(TAG, "MEASURE_RESULT %.1f cm".format(cm))
                             Log.i(TAG, "MEASURE_RAW snapped=%.2f cm raw=%.2f cm".format(cm, m.lastRawCm))
                         } else {
@@ -367,7 +371,8 @@ fun HomeStage() {
                         onExplode = { f -> applyExplode(f, "slider") },
                         measureLabel = measureLabel,
                         selectedLabel = selectedLabel,
-                        debugLog = if (debug) { line -> Log.i(TAG, line) } else null
+                        debugLog = if (debug) { line -> Log.i(TAG, line) } else null,
+                        extra = { b -> M4Session.Rows(b, debug) }
                     )
                 }
                 AttachmentPanel(GALLERY_ID, galleryPanel, AttachmentPanelComponent.Alignment.CENTER) {
@@ -562,6 +567,7 @@ fun HomeStage() {
                         minOf(1f, stage.fit / maxOf(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1e-3f))
                     } ?: 1f
                 } else 1f
+                withContext(Dispatchers.Main) { M4Session.begin(r.asset) }
                 Log.i(TAG, "LOAD_MS name=$name ms=${r.loadMs} warm=${r.warm} tris=${r.asset.metadata.triangleCount}")
                 // Collider shapes for 50k triangles: built one part per main-thread turn (T2: no block > 8 ms).
                 val plan = if (colliders) MeasureController.planColliders(r.value) else emptyList()
