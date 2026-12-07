@@ -48,7 +48,7 @@ object BuildIssueMarkdown {
             }
             appendLine()
             appendLine("---")
-            appendLine("Licence: ${a.metadata.licence ?: a.metadata.copyright ?: "unknown"} (${a.name}, sha256 ${a.sha256.take(12)})")
+            appendLine("Licence: ${a.licence} (${a.name}, sha256 ${a.sha256.take(12)})")
         }
         val labels = listOf("review", if (verdict == "Greenlit") "greenlit" else "needs-work")
         return IssueDraft(title, body, labels)

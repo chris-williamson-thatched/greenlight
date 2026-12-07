@@ -33,7 +33,7 @@ object ReportBuilder {
                 compression,
                 ms(a.coldLoadMs),
                 ms(a.lastLoadMs),
-                m.licence ?: "unknown"
+                a.licence
             )
         return cells.joinToString(" | ", prefix = "| ", postfix = " |")
     }

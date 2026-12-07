@@ -41,6 +41,15 @@ class BuildIssueMarkdownTest {
         assertTrue(d.body.contains("Licence: unknown"))
     }
 
+    @Test fun bundledGalleryFileGetsItsLicenceByHash() {
+        val sha = "f0af2a2b102d28d540236306ae19f8fb36842df76bd38cf76f063f9bd2853399"
+        val bare = asset.metadata.copy(licence = null, copyright = null)
+        val d = BuildIssueMarkdown.build(Review(asset.copy(sha256 = sha, metadata = bare)))
+        assertTrue(d.body, d.body.contains("Licence: CC0-1.0 (SheenChair, Eric Chadwick / Wayfair)"))
+        // An edited copy (other hash) is not covered by the table.
+        assertTrue(BuildIssueMarkdown.build(Review(asset.copy(sha256 = sha.replace('f', 'e'), metadata = bare))).body.contains("Licence: unknown"))
+    }
+
     @Test fun greenlitLabel() {
         val r = Review(asset).apply { stamp(Verdict.Greenlit, 1) }
         assertEquals(listOf("review", "greenlit"), BuildIssueMarkdown.build(r).labels)
