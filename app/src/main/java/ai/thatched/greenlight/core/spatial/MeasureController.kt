@@ -4,6 +4,7 @@ import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
 import com.pico.spatial.core.ecs.ModelComponent
+import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
@@ -47,39 +48,67 @@ class MeasureController(private val model: Entity) {
     }
 
     fun snapToCorner(node: Entity, p: Vector3): Vector3 {
-        val box = node.getVisualBounds(model, true, false)
-        val c = box.center
-        val h = box.halfExtent
-        val x = if (p.x >= c.x) c.x + h.x else c.x - h.x
-        val y = if (p.y >= c.y) c.y + h.y else c.y - h.y
-        val z = if (p.z >= c.z) c.z + h.z else c.z - h.z
-        return Vector3(x, y, z)
+        // True local bounds (from CPU vertices), not getVisualBounds: on KHR_mesh_quantization
+        // models the SDK's bounds are the raw int16 range, 32767x too large.
+        val (lo, hi) = trueBounds(node) ?: return p
+        val q = node.convertPositionFrom(p, model)
+        val c = Vector3((lo.x + hi.x) / 2f, (lo.y + hi.y) / 2f, (lo.z + hi.z) / 2f)
+        val k = Vector3(if (q.x >= c.x) hi.x else lo.x, if (q.y >= c.y) hi.y else lo.y, if (q.z >= c.z) hi.z else lo.z)
+        return model.convertPositionFrom(k, node)
     }
 
     companion object {
         private const val MIN_SIDE = 0.002f
         const val SNAP_M = 0.03f
 
-        /** Gives every mesh node a box collider (its own bounds) so ray clicks hit the part. */
+        private val SKIP = Regex("(?i)plinth|base|floor|ground|pedestal")
+        private val bounds = java.util.WeakHashMap<Entity, Pair<Vector3, Vector3>>()
+
+        /** Node-local min/max of the mesh's CPU vertex positions (already de-quantized), cached. */
+        fun trueBounds(e: Entity): Pair<Vector3, Vector3>? {
+            bounds[e]?.let { return it }
+            val mc = e.components.get(ModelComponent::class.java) ?: return null
+            // getMesh() is hidden from Kotlin in SDK 6.3.4 (only getMesh$annotations is visible); reflect.
+            val mesh = runCatching { mc.javaClass.getMethod("getMesh").invoke(mc) as MeshResource? }.getOrNull() ?: return null
+            val pos = mesh.getPositions()
+            if (pos.size < 3) return null
+            var lx = Float.MAX_VALUE; var ly = lx; var lz = lx
+            var hx = -Float.MAX_VALUE; var hy = hx; var hz = hx
+            var i = 0
+            while (i + 2 < pos.size) {
+                lx = minOf(lx, pos[i]); ly = minOf(ly, pos[i + 1]); lz = minOf(lz, pos[i + 2])
+                hx = maxOf(hx, pos[i]); hy = maxOf(hy, pos[i + 1]); hz = maxOf(hz, pos[i + 2])
+                i += 3
+            }
+            return (Vector3(lx, ly, lz) to Vector3(hx, hy, hz)).also { bounds[e] = it }
+        }
+
+        /**
+         * Gives every mesh part its own collider: a static triangle mesh of the part (exact hit
+         * points, overlapping parts still name the right node), falling back to a tight box from
+         * the part's true bounds. Plinth/base/floor nodes get none so they never swallow a tap.
+         */
         fun addColliders(root: Entity): Int {
             var n = 0
-            if (root.components.get(ModelComponent::class.java) != null) {
-                val b = root.getVisualBounds(root, true, false)
-                val h = b.halfExtent
-                // Flat or empty meshes have a zero side; the SDK rejects a zero-size box (INVALID_ARGS).
-                val size = Vector3(maxOf(h.x * 2f, MIN_SIDE), maxOf(h.y * 2f, MIN_SIDE), maxOf(h.z * 2f, MIN_SIDE))
+            val mc = root.components.get(ModelComponent::class.java)
+            if (mc != null && !SKIP.containsMatchIn(root.getName())) {
+                val tb = trueBounds(root)
+                val mesh = runCatching { mc.javaClass.getMethod("getMesh").invoke(mc) as MeshResource? }.getOrNull()
+                val shape = runCatching { ShapeResource.createStaticMesh(mesh!!) }.getOrNull()
+                    ?: tb?.let { (lo, hi) ->
+                        val size = Vector3(maxOf(hi.x - lo.x, MIN_SIDE), maxOf(hi.y - lo.y, MIN_SIDE), maxOf(hi.z - lo.z, MIN_SIDE))
+                        ShapeResource.createBox(size).offsetByTranslation(Vector3((lo.x + hi.x) / 2f, (lo.y + hi.y) / 2f, (lo.z + hi.z) / 2f))
+                    }
                 try {
-                    root.components.set(
-                        CollisionComponent(
-                            listOf(ShapeResource.createBox(size).offsetByTranslation(b.center)),
-                            PhysicsMaterialResource(),
-                        )
-                    )
-                    root.components.set(InteractableComponent())
-                    n++
+                    if (shape != null) {
+                        root.components.set(CollisionComponent(listOf(shape), PhysicsMaterialResource()))
+                        root.components.set(InteractableComponent())
+                        n++
+                    }
                 } catch (e: Exception) {
-                    android.util.Log.w("Greenlight", "collider skipped node=${root.getName()} size=$size: ${e.message}")
+                    android.util.Log.w("Greenlight", "collider skipped node=${root.getName()}: ${e.message}")
                 }
+                android.util.Log.i("Greenlight", "collider node=${root.getName()} kind=${if (mesh != null && shape != null && tb != null) "mesh" else "box"} lo=${tb?.first} hi=${tb?.second}")
             }
             for (c in root.getChildren()) n += addColliders(c)
             return n

@@ -199,7 +199,13 @@ fun HomeStage() {
                             val local = model.convertPositionFrom(hitWorld, world)
                             val node = tap.targetEntity ?: model
                             val cm = m.click(node, local)
-                            Log.i(TAG, "measure click node=${node.getName()} raw=${p.x},${p.y},${p.z} world=$hitWorld model=$local snap=${m.snap}")
+                            // Hit point in the part's own frame against its true bounds (5 mm tolerance): proves the tap landed on that part.
+                            val partPt = node.convertPositionFrom(local, model)
+                            val inside = MeasureController.trueBounds(node)?.let { (lo, hi) ->
+                                val t = 0.005f / maxOf(Vector3.distance(node.convertPositionFrom(Vector3(0f, 0f, 0f), model), node.convertPositionFrom(Vector3(1f, 0f, 0f), model)).let { 1f / it }, 1e-6f)
+                                partPt.x in lo.x - t..hi.x + t && partPt.y in lo.y - t..hi.y + t && partPt.z in lo.z - t..hi.z + t
+                            }
+                            Log.i(TAG, "measure click node=${node.getName()} raw=${p.x},${p.y},${p.z} world=$hitWorld model=$local part=$partPt inPart=$inside snap=${m.snap}")
                             if (cm != null) {
                                 measureLabel = "%.1f cm".format(cm)
                                 Log.i(TAG, "MEASURE_RESULT %.1f cm".format(cm))
