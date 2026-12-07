@@ -1,6 +1,13 @@
 package ai.thatched.greenlight.content
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ApplicationInfo
+import android.os.Build
 import android.os.Trace
+import androidx.compose.ui.layout.onSizeChanged
 import com.pico.spatial.core.coordinate.SpatialCoordinateSpaceConverter
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import ai.thatched.greenlight.core.spatial.ExplodeController
@@ -67,9 +74,12 @@ private const val PLANE_MAX = 0.4f
 private val PORTAL_POS = Vector3(0f, 1.2f, -0.9f)
 private val PANEL_POS = Vector3(0f, 1.85f, -0.75f)
 private const val PANEL_ID = "review.controls"
-private val GALLERY_POS = Vector3(-1.15f, 1.35f, -1.25f)
+// Left of the portal, in front of it: entities outside the stage view footprint or the default head view are not seen.
+private val GALLERY_POS = Vector3(-0.275f, 1.61f, -0.7f)
 private const val GALLERY_ID = "gallery.window"
 private const val WARM_GAP_MS = 1500L
+/** Debug builds only: `adb shell am broadcast -a ai.thatched.greenlight.DEBUG_RESET` (no section, explode 0, reload). */
+const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
 
 /** Everything the input handlers and the frame loop share. All objects are made once. */
 private class Stage {
@@ -80,6 +90,8 @@ private class Stage {
     var section: PortalSectionController? = null
     val explode = ExplodeController()
     var measure: MeasureController? = null
+    /** Reopens and places the model (set once the SpatialView content exists). */
+    var reload: (suspend () -> Boolean)? = null
     val sectionHandle =
         InputHandle("handle.section", 0.32f, PORTAL_POS.y, PORTAL_POS.z + 0.1f, Color4(0.22f, 0.85f, 0.54f, 1f), PLANE_MIN, PLANE_MAX)
     val explodeHandle =
@@ -135,11 +147,13 @@ fun HomeStage() {
     var recent by remember { mutableStateOf(emptyList<AssetInfo>()) }
 
     var planeY by remember { mutableFloatStateOf(0f) }
+    var sectionOn by remember { mutableStateOf(false) }
+    val debug = remember { (ctx.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0 }
     var flipped by remember { mutableStateOf(false) }
     var explode by remember { mutableFloatStateOf(0f) }
     var measureLabel by remember { mutableStateOf("Click two points to measure") }
     val panel = panelSize(420.dp, 240.dp)
-    val galleryPanel = panelSize(400.dp, 320.dp)
+    val galleryPanel = panelSize(260.dp, 300.dp)
     // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
     // fixed scene (portal, handles, panels) and, once loaded, the model's de-quantized bounds, plus margin.
     var box by remember { mutableStateOf(stageBox(null)) }
@@ -149,6 +163,7 @@ fun HomeStage() {
         stage.section?.setY(clamped)
         stage.sectionHandle.set(clamped)
         planeY = clamped
+        sectionOn = true
         val back = stage.section?.readbackY() ?: Float.NaN
         // slider = value the UI state holds (what the slider shows); readback = clipping plane position read from the portal.
         Log.i(TAG, "plane input=%.4f slider=%.4f readback=%.4f src=%s".format(y, planeY, back, source))
@@ -163,6 +178,29 @@ fun HomeStage() {
         explode = v
     }
 
+    /** Test start state: section plane removed, explode 0, measure cleared, model reopened. */
+    fun reset() {
+        stage.section?.clear()
+        stage.sectionHandle.set(PLANE_MAX)
+        planeY = PLANE_MAX
+        sectionOn = false
+        flipped = false
+        applyExplode(0f, "reset")
+        measureLabel = "Click two points to measure"
+        Log.i(TAG, "RESET section=off explode=0 readback=${stage.section?.readbackY()}")
+        scope.launch { Log.i(TAG, "RESET_DONE reload=${stage.reload?.invoke()}") }
+    }
+
+    DisposableEffect(Unit) {
+        if (!debug) return@DisposableEffect onDispose { }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) = reset()
+        }
+        val filter = IntentFilter(ACTION_DEBUG_RESET)
+        if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, filter)
+        onDispose { ctx.unregisterReceiver(receiver) }
+    }
+
     DisposableEffect(Unit) {
         stage.scenario = runCatching { File(ctx.getExternalFilesDir(null), "scenario.txt").readText().trim() }
             .getOrDefault("") == "perf"
@@ -175,6 +213,7 @@ fun HomeStage() {
         SpatialView(
             modifier =
             Modifier.requiredSize(converter.lengthToDp(box.first, LengthUnit.Meters), converter.lengthToDp(box.second, LengthUnit.Meters))
+                .onSizeChanged { Log.i(TAG, "stage view laid out ${it.width}x${it.height} px") }
                 .pointerInput(Unit) {
                     // SDK 6.3.4 order (observed): onDragStart(start, v), onDragEnd(v), onDragCancel(v), onDrag(v);
                     // v.dragAmount is the per-event delta in px, so it is accumulated.
@@ -256,7 +295,7 @@ fun HomeStage() {
                     ReviewControlWindow(
                         planeFraction = (planeY - PLANE_MIN) / (PLANE_MAX - PLANE_MIN),
                         onPlaneFraction = { f -> applyPlane(PLANE_MIN + f * (PLANE_MAX - PLANE_MIN), "slider") },
-                        planeLabel = "%+.3f m".format(planeY),
+                        planeLabel = if (sectionOn) "%+.3f m".format(planeY) else "off",
                         flipped = flipped,
                         onFlip = {
                             flipped = !flipped
@@ -296,7 +335,8 @@ fun HomeStage() {
             portal.enabled = true
             content.addEntity(portal)
             stage.portal = portal
-            stage.section = PortalSectionController(portal).also { it.setY(PLANE_MAX) }
+            // Start with no section plane (same state as the debug reset).
+            stage.section = PortalSectionController(portal).also { it.clear() }
             stage.sectionHandle.set(PLANE_MAX)
             planeY = PLANE_MAX
             content.addEntity(stage.sectionHandle.entity)
@@ -312,7 +352,7 @@ fun HomeStage() {
                 galleryEntity.components.set(
                     TransformComponent().apply {
                         setPosition(GALLERY_POS)
-                        setEulerAngles(EulerAngles(0f, 25f, 0f))
+                        setEulerAngles(EulerAngles(0f, 20f, 0f))
                     }
                 )
                 content.addEntity(galleryEntity)
@@ -334,6 +374,13 @@ fun HomeStage() {
                 Log.i(TAG, "stage box w=%.3f h=%.3f d=%.3f m".format(box.first, box.second, box.third))
                 Log.i(TAG, "explode parts=${stage.explode.partCount}")
                 for (line in stage.explode.attachLog) Log.i(TAG, "EXPLODE_DIR $line")
+                if (debug) modelBounds(model, model)?.let { (lo, hi) ->
+                    // Test aiming (debug only): the model's 8 bound corners in model space.
+                    for (i in 0 until 8) {
+                        val c = Vector3(if (i and 1 == 0) lo.x else hi.x, if (i and 2 == 0) lo.y else hi.y, if (i and 4 == 0) lo.z else hi.z)
+                        Log.i(TAG, "CORNER $i model=%.4f,%.4f,%.4f".format(c.x, c.y, c.z))
+                    }
+                }
             }
 
             fun root(model: Entity) {
@@ -456,6 +503,7 @@ fun HomeStage() {
                 return true
             }
             Log.i(TAG, "place mode=$placeMode")
+            stage.reload = { openAndPlace() }
 
             scope.launch {
                 if (!openAndPlace()) return@launch

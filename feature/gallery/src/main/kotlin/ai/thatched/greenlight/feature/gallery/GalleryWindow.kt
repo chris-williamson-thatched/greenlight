@@ -44,7 +44,7 @@ private val OnAccent = Color(Brand.bg)
 fun GalleryWindow(state: LoadState, recent: List<AssetInfo>, onOpen: (AssetInfo) -> Unit, modifier: Modifier = Modifier) {
     Column(
         modifier
-            .width(400.dp)
+            .width(260.dp)
             .background(Panel, RoundedCornerShape(20.dp))
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)

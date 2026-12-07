@@ -3,6 +3,7 @@ package ai.thatched.greenlight.core.spatial
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.PortalComponent
 import com.pico.spatial.core.ecs.portal.PortalPlane
+import com.pico.spatial.core.ecs.portal.PortalPlaneType
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
 
@@ -36,8 +37,17 @@ class PortalSectionController(private val portal: Entity) {
         return write()
     }
 
+    /** Removes the plane (no section); the next setY writes again. */
+    fun clear() {
+        portal().clearCustomPlane(PortalPlaneType.CLIPPING)
+        writtenIndex = -1
+        flipped = false
+        writtenFlip = false
+    }
+
     /** y read back from the portal component, NaN when no plane is set. */
-    fun readbackY(): Float = portal().customClippingPlane?.position?.y ?: Float.NaN
+    fun readbackY(): Float =
+        if (portal().hasCustomPlane(PortalPlaneType.CLIPPING)) portal().customClippingPlane.position.y else Float.NaN
 
     private fun write(): Boolean {
         val index = yToIndex(y)
