@@ -365,7 +365,9 @@ fun HomeStage() {
                 stage.measure =
                     MeasureController(model).also { m ->
                         // measure-snap.txt = "off" disables corner snap (off-corner hit check).
-                        m.snap = readExtra(ctx, "measure-snap.txt") != "off"
+                        val snapSetting = readExtra(ctx, "measure-snap.txt")
+                        m.snap = snapSetting != "off"
+                        Log.i(TAG, "measure snap=${m.snap} setting=$snapSetting")
                         val b = model.getVisualBounds(model, true, false)
                         stage.measureA = b.min
                         stage.measureB = b.max
