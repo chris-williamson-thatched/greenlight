@@ -533,13 +533,14 @@ fun HomeStage() {
                     MeasureController.applyColliders(listOf(c))
                     Trace.endSection()
                 }
+                // attach() makes the shared materials global first, so destroying the low model keeps them.
+                finishPlace(model)
                 if (low != null) {
                     withFrameNanos { }
                     Trace.beginSection("GL/destroyLow")
                     low.destroy()
                     Trace.endSection()
                 }
-                finishPlace(model)
             }
 
             suspend fun open(

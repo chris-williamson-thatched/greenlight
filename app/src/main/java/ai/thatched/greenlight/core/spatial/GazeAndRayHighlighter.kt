@@ -10,12 +10,15 @@ import com.pico.spatial.core.math.Color4
 /**
  * Ray hover and select for model parts. Each part is a node with a ModelComponent; its label is the
  * glTF node name. Materials are swapped, never created, after [attach]: the hover and select
- * materials are built once from BRAND.lock tokens and each part's own materials are cached once,
- * so [hover] and [select] allocate nothing on the frame path.
+ * materials are built once per model from BRAND.lock tokens and each part's own materials are cached
+ * once, so [hover] and [select] allocate nothing on the frame path.
  */
 class GazeAndRayHighlighter {
-    private val hoverMat: Material = UnlitMaterial.create().apply { setBaseColor(token(BrandTokens.Dark.highlight)) }
-    private val selectMat: Material = UnlitMaterial.create().apply { setBaseColor(token(BrandTokens.Dark.accent)) }
+    // Destroying an entity closes every material set on it, and the LOD-first low model shares its
+    // materials with the full one; toGlobal() keeps these swap materials and the cached originals
+    // alive across that destroy (else paint() hits a closed Material).
+    private val hoverMat: Material = newMat(BrandTokens.Dark.highlight)
+    private val selectMat: Material = newMat(BrandTokens.Dark.accent)
 
     private val parts = ArrayList<Entity>()
     private val labels = ArrayList<String>()
@@ -110,7 +113,7 @@ class GazeAndRayHighlighter {
                 parts += child
                 labels += nameOf(child, model)
                 arrays += arr
-                originals += Array(arr.size) { arr.get(it) }
+                originals += Array(arr.size) { k -> arr.get(k)?.also { m -> runCatching { m.toGlobal() } } }
             } else {
                 collect(child, model)
             }
@@ -129,6 +132,8 @@ class GazeAndRayHighlighter {
     }
 
     companion object {
+        private fun newMat(v: Long): Material = UnlitMaterial.create().apply { setBaseColor(token(v)); toGlobal() }
+
         fun token(v: Long): Color4 =
             Color4(((v shr 16) and 0xFF) / 255f, ((v shr 8) and 0xFF) / 255f, (v and 0xFF) / 255f, 1f)
     }
