@@ -17,6 +17,7 @@ android {
 }
 dependencies {
     implementation(project(":core:designsystem"))
+    api(project(":core:model"))
     implementation(platform(libs.spatial.bom))
     implementation(libs.spatial.core)
     implementation(libs.spatial.ui.platform)

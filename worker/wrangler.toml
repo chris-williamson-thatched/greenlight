@@ -1,0 +1,8 @@
+name = "greenlight-worker"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+
+[vars]
+GITHUB_API = "https://api.github.com"
+GITHUB_REPO = "greenlight-demo/greenlight-demo-issues"
+# GITHUB_TOKEN is a secret: `wrangler secret put GITHUB_TOKEN` (not done); local dev uses .dev.vars

@@ -1,0 +1,4 @@
+# Local dev only. Copy to .dev.vars (gitignored).
+# Alternative: wrangler dev --var GITHUB_API:http://127.0.0.1:8789
+GITHUB_TOKEN=fake-local-token
+GITHUB_API=http://127.0.0.1:8789

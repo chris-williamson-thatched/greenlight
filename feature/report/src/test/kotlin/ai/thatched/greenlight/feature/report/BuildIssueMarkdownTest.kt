@@ -1,0 +1,48 @@
+package ai.thatched.greenlight.feature.report
+
+import ai.thatched.greenlight.core.model.AssetInfo
+import ai.thatched.greenlight.core.model.GlbMetadata
+import ai.thatched.greenlight.core.model.Measurement
+import ai.thatched.greenlight.core.model.NoteSource
+import ai.thatched.greenlight.core.model.Point3
+import ai.thatched.greenlight.core.model.Review
+import ai.thatched.greenlight.core.model.ReviewNote
+import ai.thatched.greenlight.core.model.Verdict
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class BuildIssueMarkdownTest {
+    private val asset = AssetInfo(
+        "SheenChair", "/g/SheenChair.glb", 4_300_000, "0123456789abcdef",
+        GlbMetadata("Blender", "Wayfair", "CC-BY 4.0", 12_000, 4, 6, emptyList(), emptyList()), 400, 900
+    )
+
+    @Test fun issueCarriesEverySection() {
+        val r = Review(asset)
+        r.addNote(ReviewNote("leg.left", Point3(0.1f, 0.2f, 0.3f), "Leg pokes through seat", NoteSource.Voice))
+        r.addNote(ReviewNote("cushion", Point3(0f, 0.4f, 0f), "fine", NoteSource.Typed, keep = false))
+        r.addMeasurement(Measurement("seat height", 45.25f))
+        r.stamp(Verdict.ChangesRequested, 10)
+        val d = BuildIssueMarkdown.build(r)
+        assertEquals("Changes requested: SheenChair (1 defect)", d.title)
+        listOf(
+            "| SheenChair |", "**Verdict:** Changes requested", "1. **leg.left** at (0.100, 0.200, 0.300)",
+            "Leg pokes through seat", "- seat height: 45.3 cm", "[voice] leg.left", "[typed] cushion", "(not kept)",
+            "Licence: CC-BY 4.0 (SheenChair, sha256 0123456789ab)"
+        ).forEach { assertTrue(it, d.body.contains(it)) }
+        assertEquals(listOf("review", "needs-work"), d.labels)
+    }
+
+    @Test fun emptyReviewSaysSo() {
+        val d = BuildIssueMarkdown.build(Review(asset.copy(metadata = asset.metadata.copy(licence = null, copyright = null))))
+        assertEquals("Not stamped: SheenChair", d.title)
+        assertTrue(d.body.contains("None."))
+        assertTrue(d.body.contains("Licence: unknown"))
+    }
+
+    @Test fun greenlitLabel() {
+        val r = Review(asset).apply { stamp(Verdict.Greenlit, 1) }
+        assertEquals(listOf("review", "greenlit"), BuildIssueMarkdown.build(r).labels)
+    }
+}
