@@ -190,15 +190,16 @@ fun HomeStage() {
                             val m = stage.measure ?: return@detectSpatialTapGesture
                             val model = stage.model ?: return@detectSpatialTapGesture
                             val p = tap.position
-                            // SDK view->entity conversion (SpatialViewContent); tap.position is in view-local px.
-                            val local = stage.content?.convertPosition(Vector3(p.x, p.y, p.z), ViewCoordinateSpace.Local, model)
-                                ?: model.convertPositionFrom(
-                                    Vector3(p.x.pxToMeter(density, converter), p.y.pxToMeter(density, converter), p.z.pxToMeter(density, converter)),
-                                    stage.world ?: model,
-                                )
+                            // tap.position is the SDK pointer hit on the part's collider (3D, view-local px).
+                            // The converter resolves it in the portal world's space (it ignores transforms below
+                            // the portal world), so map it to the world entity, then the hierarchy takes it to model space.
+                            val world = stage.world ?: return@detectSpatialTapGesture
+                            val hitWorld = stage.content?.convertPosition(Vector3(p.x, p.y, p.z), ViewCoordinateSpace.Local, world)
+                                ?: return@detectSpatialTapGesture
+                            val local = model.convertPositionFrom(hitWorld, world)
                             val node = tap.targetEntity ?: model
                             val cm = m.click(node, local)
-                            Log.i(TAG, "measure click node=${node.getName()} raw=${p.x},${p.y},${p.z} model=$local")
+                            Log.i(TAG, "measure click node=${node.getName()} raw=${p.x},${p.y},${p.z} world=$hitWorld model=$local snap=${m.snap}")
                             if (cm != null) {
                                 measureLabel = "%.1f cm".format(cm)
                                 Log.i(TAG, "MEASURE_RESULT %.1f cm".format(cm))
@@ -278,6 +279,8 @@ fun HomeStage() {
                 stage.model = model
                 stage.explode.attach(model)
                 stage.measure = MeasureController(model).also { m ->
+                    // measure-snap.txt = "off" disables corner snap (off-corner hit check).
+                    m.snap = runCatching { File(ctx.getExternalFilesDir(null), "measure-snap.txt").readText().trim() }.getOrNull() != "off"
                     val b = model.getVisualBounds(model, true, false)
                     stage.measureA = b.min
                     stage.measureB = b.max

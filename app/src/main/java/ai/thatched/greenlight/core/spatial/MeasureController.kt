@@ -20,9 +20,12 @@ class MeasureController(private val model: Entity) {
     var lastCm = Float.NaN
         private set
 
+    /** Corner snap on/off; off keeps every raw hit point (used to check the hit itself). */
+    var snap = true
+
     /** Returns the distance in cm when this click completes a pair, else null. */
     fun click(node: Entity, pointModel: Vector3): Float? {
-        val p = snapNearCorner(node, pointModel)
+        val p = if (snap) snapNearCorner(node, pointModel) else pointModel
         val a = first
         if (a == null) {
             first = p
