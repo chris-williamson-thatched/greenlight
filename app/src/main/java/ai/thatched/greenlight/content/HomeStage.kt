@@ -1,5 +1,7 @@
 package ai.thatched.greenlight.content
 
+import com.pico.spatial.core.coordinate.SpatialCoordinateSpaceConverter
+import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import ai.thatched.greenlight.core.spatial.ExplodeController
 import ai.thatched.greenlight.core.spatial.FrameWorkTracker
 import ai.thatched.greenlight.core.spatial.InputHandle
@@ -63,6 +65,7 @@ private const val PANEL_ID = "review.controls"
 private class Stage {
     var portal: Entity? = null
     var world: Entity? = null
+    var content: SpatialCoordinateSpaceConverter? = null
     var model: Entity? = null
     var section: PortalSectionController? = null
     val explode = ExplodeController()
@@ -134,9 +137,9 @@ fun HomeStage() {
         val v = f.coerceIn(0f, 1f)
         stage.explode.setFactor(v)
         stage.explodeHandle.set(v * 0.8f)
-        explode = v
         Log.i(TAG, "explode factor=%.3f src=%s".format(v, source))
-        if (v >= 0.999f) for (line in stage.explode.displacementReport(stage.world)) Log.i(TAG, "EXPLODE_DUMP $line")
+        if (v >= 0.999f && explode < 0.999f) for (line in stage.explode.displacementReport(stage.world)) Log.i(TAG, "EXPLODE_DUMP $line")
+        explode = v
     }
 
     DisposableEffect(Unit) {
@@ -187,8 +190,12 @@ fun HomeStage() {
                             val m = stage.measure ?: return@detectSpatialTapGesture
                             val model = stage.model ?: return@detectSpatialTapGesture
                             val p = tap.position
-                            val scene = Vector3(p.x.pxToMeter(density, converter), p.y.pxToMeter(density, converter), p.z.pxToMeter(density, converter))
-                            val local = model.convertPositionFrom(scene, stage.world ?: model)
+                            // SDK view->entity conversion (SpatialViewContent); tap.position is in view-local px.
+                            val local = stage.content?.convertPosition(Vector3(p.x, p.y, p.z), ViewCoordinateSpace.Local, model)
+                                ?: model.convertPositionFrom(
+                                    Vector3(p.x.pxToMeter(density, converter), p.y.pxToMeter(density, converter), p.z.pxToMeter(density, converter)),
+                                    stage.world ?: model,
+                                )
                             val node = tap.targetEntity ?: model
                             val cm = m.click(node, local)
                             Log.i(TAG, "measure click node=${node.getName()} raw=${p.x},${p.y},${p.z} model=$local")
@@ -225,6 +232,7 @@ fun HomeStage() {
             world.enabled = true
             content.addEntity(world)
             stage.world = world
+            stage.content = content
 
             val portal =
                 Entity().apply {
@@ -276,6 +284,7 @@ fun HomeStage() {
                 }
                 MeasureController.addColliders(model)
                 Log.i(TAG, "explode parts=${stage.explode.partCount}")
+                for (line in stage.explode.attachLog) Log.i(TAG, "EXPLODE_DIR $line")
             }
         }
 

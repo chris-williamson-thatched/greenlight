@@ -10,8 +10,9 @@ import com.pico.spatial.core.math.Vector3
 
 /**
  * Two-click measure. Each click names the node it hit and a point in model space; the point
- * snaps to the nearest corner of that node's bounding box (model space), so clicks near a
- * cube's corners read the true edge length. Distance is in model units, i.e. the asset's
+ * snaps to the nearest corner of that node's bounding box (model space) when it lies within
+ * [SNAP_M] of it, so clicks near a cube's corners read the true edge length; any other click
+ * keeps the true hit point. Distance is in model units, i.e. the asset's
  * real metres, independent of the display scale applied to the model.
  */
 class MeasureController(private val model: Entity) {
@@ -21,7 +22,7 @@ class MeasureController(private val model: Entity) {
 
     /** Returns the distance in cm when this click completes a pair, else null. */
     fun click(node: Entity, pointModel: Vector3): Float? {
-        val p = snapToCorner(node, pointModel)
+        val p = snapNearCorner(node, pointModel)
         val a = first
         if (a == null) {
             first = p
@@ -36,6 +37,12 @@ class MeasureController(private val model: Entity) {
         first = null
     }
 
+    /** Snaps to the nearest bbox corner only when the hit is within [SNAP_M] of it; otherwise the true hit point. */
+    fun snapNearCorner(node: Entity, p: Vector3): Vector3 {
+        val k = snapToCorner(node, p)
+        return if (Vector3.distance(k, p) <= SNAP_M) k else p
+    }
+
     fun snapToCorner(node: Entity, p: Vector3): Vector3 {
         val box = node.getVisualBounds(model, true, false)
         val c = box.center
@@ -48,6 +55,7 @@ class MeasureController(private val model: Entity) {
 
     companion object {
         private const val MIN_SIDE = 0.002f
+        const val SNAP_M = 0.03f
 
         /** Gives every mesh node a box collider (its own bounds) so ray clicks hit the part. */
         fun addColliders(root: Entity): Int {
