@@ -580,7 +580,7 @@ fun HomeStage() {
                         minOf(1f, stage.fit / maxOf(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1e-3f))
                     } ?: 1f
                 } else 1f
-                withContext(Dispatchers.Main) { M4Session.begin(r.asset) }
+                withContext(Dispatchers.Main) { M4Session.begin(r.asset, r.value) }
                 Log.i(TAG, "LOAD_MS name=$name ms=${r.loadMs} warm=${r.warm} tris=${r.asset.metadata.triangleCount}")
                 // Collider shapes for 50k triangles: built one part per main-thread turn (T2: no block > 8 ms).
                 val plan = if (colliders) MeasureController.planColliders(r.value) else emptyList()

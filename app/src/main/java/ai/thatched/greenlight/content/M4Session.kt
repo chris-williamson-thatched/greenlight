@@ -57,8 +57,10 @@ object M4Session {
     var exportStatus by mutableStateOf("")
     var endpoint = "http://10.0.2.2:8787/v1/github/issues"
 
-    fun begin(asset: AssetInfo) {
+    /** [model] lets an untapped note pin at the model origin (perf run: T13 with a pin in view). */
+    fun begin(asset: AssetInfo, model: Entity? = null) {
         review = Review(asset).also { reviews[asset.name] = it }
+        lastModel = model; lastNode = ""; lastPoint = Point3(0f, 0f, 0f)
         recognizer.reset(); armed = false; stamped = null
         Log.i(TAG, "REVIEW_BEGIN asset=${asset.name}")
     }
@@ -109,6 +111,11 @@ object M4Session {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
                     i.getStringExtra("endpoint")?.let { endpoint = it }
+                    if (i.hasExtra("measure_cm")) {
+                        val cm = i.getFloatExtra("measure_cm", 0f)
+                        measured(i.getStringExtra("label").orEmpty(), cm)
+                        Log.i(TAG, "MEASURE_ADDED cm=$cm ok=${review != null}")
+                    }
                     i.getStringExtra("wav")?.let { name -> scope.launch { voiceNote(c, name, i.getBooleanExtra("keep", true)) } }
                     i.getStringExtra("text")?.let {
                         note(it, if (i.getBooleanExtra("voice", false)) NoteSource.Voice else NoteSource.Typed, i.getBooleanExtra("keep", true))
