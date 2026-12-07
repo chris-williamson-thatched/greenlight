@@ -1,5 +1,6 @@
 package ai.thatched.greenlight.content
 
+import android.os.Trace
 import com.pico.spatial.core.coordinate.SpatialCoordinateSpaceConverter
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
 import ai.thatched.greenlight.core.spatial.ExplodeController
@@ -313,7 +314,8 @@ fun HomeStage() {
                 Log.i(TAG, "gallery window attached at $GALLERY_POS")
             } ?: Log.w(TAG, "gallery window entity missing")
 
-            fun place(model: Entity) {
+            fun place(model: Entity, colliders: List<MeasureController.Companion.PlannedCollider>) {
+                Trace.beginSection("GL/place")
                 model.setName("model")
                 model.components.set(
                     TransformComponent().apply {
@@ -335,12 +337,13 @@ fun HomeStage() {
                         stage.measureA = b.min
                         stage.measureB = b.max
                     }
-                MeasureController.addColliders(model)
+                MeasureController.applyColliders(colliders)
+                Trace.endSection()
                 Log.i(TAG, "explode parts=${stage.explode.partCount}")
                 for (line in stage.explode.attachLog) Log.i(TAG, "EXPLODE_DIR $line")
             }
 
-            suspend fun open(): Entity? {
+            suspend fun open(): Pair<Entity, List<MeasureController.Companion.PlannedCollider>>? {
                 val name = readExtra(ctx, "model-name.txt") ?: modelFile.nameWithoutExtension
                 // The repository reads, hashes and parses off the main thread, then runs the SDK loader on IO.
                 val r = repo.load(modelFile, name) { f -> Entity.load("file://" + f.absolutePath) }
@@ -351,18 +354,20 @@ fun HomeStage() {
                 }
                 Log.i(TAG, "loaded ${modelFile.name} (${modelFile.length()} bytes) in ${r.loadMs} ms")
                 Log.i(TAG, "LOAD_MS name=$name ms=${r.loadMs} warm=${r.warm} tris=${r.asset.metadata.triangleCount}")
-                return r.value
+                // Collider shapes for 50k triangles: built one part per main-thread turn (T2: no block > 8 ms).
+                val plan = MeasureController.planColliders(r.value)
+                return r.value to plan
             }
 
             scope.launch {
-                place(open() ?: return@launch)
+                open()?.let { (m, c) -> place(m, c) } ?: return@launch
                 // autoreload = N: reopen the same file N times (warm-load test and owner shot).
                 val reloads = readExtra(ctx, "autoreload")?.toIntOrNull() ?: 0
                 repeat(reloads) {
                     delay(WARM_GAP_MS)
-                    val next = open() ?: return@launch
+                    val (next, plan) = open() ?: return@launch
                     stage.model?.destroy()
-                    place(next)
+                    place(next, plan)
                 }
             }
         }

@@ -1,5 +1,6 @@
 package ai.thatched.greenlight.core.spatial
 
+import android.os.Trace
 import com.pico.spatial.core.ecs.CollisionComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.InteractableComponent
@@ -8,6 +9,7 @@ import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PhysicsMaterialResource
 import com.pico.spatial.core.ecs.resource.ShapeResource
 import com.pico.spatial.core.math.Vector3
+import kotlinx.coroutines.yield
 
 /**
  * Two-click measure. Each click names the node it hit and a point in model space; the point
@@ -105,8 +107,15 @@ class MeasureController(private val model: Entity) {
          * points, overlapping parts still name the right node), falling back to a tight box from
          * the part's true bounds. Plinth/base/floor nodes get none so they never swallow a tap.
          */
-        fun addColliders(root: Entity): Int {
-            var n = 0
+        /** One planned collider: the part, its shape (null = none) and the log line. */
+        class PlannedCollider(val node: Entity, val shape: ShapeResource?, val log: String)
+
+        /**
+         * Reads part bounds and builds the collider shapes. The SDK only allows this on the main thread,
+         * so it yields after every part: one part per main-thread turn, never one long block (T2 < 8 ms).
+         */
+        suspend fun planColliders(root: Entity, out: MutableList<PlannedCollider> = mutableListOf()): List<PlannedCollider> {
+            Trace.beginSection("GL/planCollider")
             val mc = root.components.get(ModelComponent::class.java)
             if (mc != null && !SKIP.containsMatchIn(root.getName())) {
                 val tb = trueBounds(root)
@@ -117,23 +126,34 @@ class MeasureController(private val model: Entity) {
                         val centre = Vector3((lo.x + hi.x) / 2f, (lo.y + hi.y) / 2f, (lo.z + hi.z) / 2f)
                         ShapeResource.createBox(size).offsetByTranslation(centre)
                     }
+                val kind = if (mesh != null && shape != null && tb != null) "mesh" else "box"
+                out += PlannedCollider(root, shape, "collider node=${root.getName()} kind=$kind lo=${tb?.first} hi=${tb?.second}")
+            }
+            val kids = root.getChildren().toList()
+            Trace.endSection()
+            yield()
+            for (c in kids) planColliders(c, out)
+            return out
+        }
+
+        /** Attaches planned colliders (main thread: changes the scene). */
+        fun applyColliders(plan: List<PlannedCollider>): Int {
+            var n = 0
+            for (p in plan) {
                 try {
-                    if (shape != null) {
-                        root.components.set(CollisionComponent(listOf(shape), PhysicsMaterialResource()))
-                        root.components.set(InteractableComponent())
+                    if (p.shape != null) {
+                        p.node.components.set(CollisionComponent(listOf(p.shape), PhysicsMaterialResource()))
+                        p.node.components.set(InteractableComponent())
                         n++
                     }
                 } catch (e: Exception) {
-                    android.util.Log.w("Greenlight", "collider skipped node=${root.getName()}: ${e.message}")
+                    android.util.Log.w("Greenlight", "collider skipped node=${p.node.getName()}: ${e.message}")
                 }
-                android.util.Log.i(
-                    "Greenlight",
-                    "collider node=${root.getName()} kind=${if (mesh != null && shape != null && tb != null) "mesh" else "box"} " +
-                        "lo=${tb?.first} hi=${tb?.second}"
-                )
+                android.util.Log.i("Greenlight", p.log)
             }
-            for (c in root.getChildren()) n += addColliders(c)
             return n
         }
+
+        suspend fun addColliders(root: Entity): Int = applyColliders(planColliders(root))
     }
 }
