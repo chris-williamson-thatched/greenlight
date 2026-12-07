@@ -19,6 +19,7 @@ import org.koin.core.context.GlobalContext
 import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -139,6 +140,9 @@ fun HomeStage() {
     var measureLabel by remember { mutableStateOf("Click two points to measure") }
     val panel = panelSize(420.dp, 240.dp)
     val galleryPanel = panelSize(400.dp, 320.dp)
+    // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
+    // fixed scene (portal, handles, panels) and, once loaded, the model's de-quantized bounds, plus margin.
+    var box by remember { mutableStateOf(stageBox(null)) }
 
     fun applyPlane(y: Float, source: String) {
         val clamped = y.coerceIn(PLANE_MIN, PLANE_MAX)
@@ -170,7 +174,7 @@ fun HomeStage() {
     Box(Modifier.fillMaxSize()) {
         SpatialView(
             modifier =
-            Modifier.fillMaxSize()
+            Modifier.requiredSize(converter.lengthToDp(box.first, LengthUnit.Meters), converter.lengthToDp(box.second, LengthUnit.Meters))
                 .pointerInput(Unit) {
                     // SDK 6.3.4 order (observed): onDragStart(start, v), onDragEnd(v), onDragCancel(v), onDrag(v);
                     // v.dragAmount is the per-event delta in px, so it is accumulated.
@@ -326,6 +330,8 @@ fun HomeStage() {
                         stage.measureA = b.min
                         stage.measureB = b.max
                     }
+                box = stageBox(modelBounds(model, world))
+                Log.i(TAG, "stage box w=%.3f h=%.3f d=%.3f m".format(box.first, box.second, box.third))
                 Log.i(TAG, "explode parts=${stage.explode.partCount}")
                 for (line in stage.explode.attachLog) Log.i(TAG, "EXPLODE_DIR $line")
             }
@@ -481,3 +487,44 @@ private const val PLACE_MODE_DEFAULT = "lod"
 
 private fun readExtra(ctx: android.content.Context, name: String): String? =
     runCatching { File(ctx.getExternalFilesDir(null), name).readText().trim() }.getOrNull()
+
+private const val BOX_MARGIN = 0.15f
+
+/** Stage-space min/max of every part's de-quantized vertex bounds (8 corners each), or null. */
+private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
+    var lo: Vector3? = null
+    var hi: Vector3? = null
+    fun visit(e: Entity) {
+        MeasureController.trueBounds(e)?.let { (a, b) ->
+            for (i in 0 until 8) {
+                val c = Vector3(if (i and 1 == 0) a.x else b.x, if (i and 2 == 0) a.y else b.y, if (i and 4 == 0) a.z else b.z)
+                val w = world.convertPositionFrom(c, e)
+                lo = lo?.let { Vector3(minOf(it.x, w.x), minOf(it.y, w.y), minOf(it.z, w.z)) } ?: w
+                hi = hi?.let { Vector3(maxOf(it.x, w.x), maxOf(it.y, w.y), maxOf(it.z, w.z)) } ?: w
+            }
+        }
+        for (k in e.getChildren()) visit(k)
+    }
+    visit(model)
+    val l = lo ?: return null
+    val h = hi ?: return null
+    return l to h
+}
+
+/**
+ * Width, height, depth (m) of a box centred on the stage view that holds the portal, both handles,
+ * the control panel, the gallery and the model bounds, plus [BOX_MARGIN] on every side.
+ */
+private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float> {
+    val pts = mutableListOf(
+        Vector3(-0.7f, PORTAL_POS.y - 0.7f, PORTAL_POS.z), Vector3(0.7f, PORTAL_POS.y + 0.7f, PORTAL_POS.z),
+        Vector3(GALLERY_POS.x - 0.25f, GALLERY_POS.y, GALLERY_POS.z), PANEL_POS
+    )
+    model?.let { pts += it.first; pts += it.second }
+    val cy = PORTAL_POS.y
+    val cz = PORTAL_POS.z
+    val w = 2f * (pts.maxOf { kotlin.math.abs(it.x) } + BOX_MARGIN)
+    val h = 2f * (pts.maxOf { kotlin.math.abs(it.y - cy) } + BOX_MARGIN)
+    val d = 2f * (pts.maxOf { kotlin.math.abs(it.z - cz) } + BOX_MARGIN)
+    return Triple(w, h, d)
+}
