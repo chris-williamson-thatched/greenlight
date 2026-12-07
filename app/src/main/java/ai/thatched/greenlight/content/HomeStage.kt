@@ -114,6 +114,9 @@ private const val WARM_GAP_MS = 1500L
 /** Debug builds only: `adb shell am broadcast -a ai.thatched.greenlight.DEBUG_RESET` (no section, explode 0, reload). */
 const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
 
+/** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_OPEN --es name FilterBottle` opens a bundled asset, logs OPEN_DONE. */
+const val ACTION_DEBUG_OPEN = "ai.thatched.greenlight.DEBUG_OPEN"
+
 /** Everything the input handlers and the frame loop share. All objects are made once. */
 private class Stage {
     var portal: Entity? = null
@@ -241,9 +244,19 @@ fun HomeStage() {
     DisposableEffect(Unit) {
         if (!debug) return@DisposableEffect onDispose { }
         val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context, i: Intent) = reset()
+            override fun onReceive(c: Context, i: Intent) {
+                if (i.action != ACTION_DEBUG_OPEN) return reset()
+                val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
+                val m = BUNDLED.firstOrNull { it.id.removeSuffix(".glb").equals(name, ignoreCase = true) }
+                if (m == null) {
+                    Log.w(TAG, "OPEN_DONE name=$name ok=false why=unknown (bundled: ${BUNDLED.joinToString { it.id }})")
+                    return
+                }
+                openId = m.id
+                scope.launch { Log.i(TAG, "OPEN_DONE name=${m.id.removeSuffix(".glb")} ok=${stage.openBundled?.invoke(m.id)}") }
+            }
         }
-        val filter = IntentFilter(ACTION_DEBUG_RESET)
+        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN) }
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, filter)
         onDispose { ctx.unregisterReceiver(receiver) }
     }

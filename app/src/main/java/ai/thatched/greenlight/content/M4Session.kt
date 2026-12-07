@@ -1,5 +1,6 @@
 package ai.thatched.greenlight.content
 
+import ai.thatched.greenlight.core.data.VoiceNoteRecorder
 import ai.thatched.greenlight.core.designsystem.BrandTokens
 import ai.thatched.greenlight.core.model.AssetInfo
 import ai.thatched.greenlight.core.model.Measurement
@@ -34,6 +35,7 @@ import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Vector3
 import kotlinx.coroutines.Dispatchers
+import java.io.File
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -87,6 +89,17 @@ object M4Session {
         exportCount = reviews.values.count { it.status is ReviewStatus.Stamped }
     }
 
+    /** Debug: transcribes files/<wav> with the Vosk model pushed to files/vosk-model; empty text keeps the typed fallback. */
+    private suspend fun voiceNote(c: Context, wav: String, keep: Boolean) {
+        val dir = c.getExternalFilesDir(null) ?: return
+        val text = runCatching {
+            withContext(Dispatchers.IO) { VoiceNoteRecorder(File(dir, "vosk-model")).use { it.transcribeWav(File(dir, wav)) } }
+        }.onFailure { Log.w("Greenlight", "VOICE_NOTE ok=false why=${it.message}") }.getOrDefault("")
+        if (text.isEmpty()) { Log.i("Greenlight", "VOICE_NOTE ok=false fallback=typed"); return }
+        Log.i("Greenlight", "VOICE_NOTE ok=true text=$text")
+        note(text, NoteSource.Voice, keep)
+    }
+
     @Composable
     fun Rows(bounds: (String) -> Modifier, debug: Boolean) {
         val scope = rememberCoroutineScope()
@@ -96,6 +109,7 @@ object M4Session {
             val receiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
                     i.getStringExtra("endpoint")?.let { endpoint = it }
+                    i.getStringExtra("wav")?.let { name -> scope.launch { voiceNote(c, name, i.getBooleanExtra("keep", true)) } }
                     i.getStringExtra("text")?.let {
                         note(it, if (i.getBooleanExtra("voice", false)) NoteSource.Voice else NoteSource.Typed, i.getBooleanExtra("keep", true))
                     }

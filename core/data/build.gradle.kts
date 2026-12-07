@@ -26,6 +26,15 @@ dependencies {
     testImplementation(project(":core:testing"))
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.junit)
+    // Vosk speech (Apache-2.0): the app ships vosk-android; host code and tests use the desktop jar (same org.vosk API).
+    compileOnly("com.alphacephei:vosk:0.3.38")
+    testImplementation("com.alphacephei:vosk:0.3.38")
+}
+
+// VoiceNoteRecorderTest feeds a recorded WAV through the real small English model when it is unpacked here.
+tasks.withType<Test>().configureEach {
+    systemProperty("vosk.model", rootProject.file("../voskdl/vosk-model-small-en-us-0.15").absolutePath)
+    testLogging { showStandardStreams = true }
 }
 
 ksp { arg("room.generateKotlin", "true") }
