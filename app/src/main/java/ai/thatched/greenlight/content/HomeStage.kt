@@ -1,57 +1,109 @@
 package ai.thatched.greenlight.content
 
+import ai.thatched.greenlight.core.spatial.ExplodeController
+import ai.thatched.greenlight.core.spatial.FrameWorkTracker
+import ai.thatched.greenlight.core.spatial.InputHandle
+import ai.thatched.greenlight.core.spatial.MeasureController
+import ai.thatched.greenlight.core.spatial.PortalSectionController
+import ai.thatched.greenlight.feature.review.ReviewControlWindow
 import android.util.Log
-import android.view.Choreographer
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.pico.spatial.core.ecs.AttachmentPanelComponent
+import com.pico.spatial.ui.foundation.content.panelSize
 import com.pico.spatial.core.annotation.ExperimentalSpatialApi
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.PortalComponent
 import com.pico.spatial.core.ecs.PortalWorldComponent
 import com.pico.spatial.core.ecs.TransformComponent
-import com.pico.spatial.core.ecs.portal.PortalPlane
-import com.pico.spatial.core.ecs.portal.PortalPlaneType
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PortalMaterial
+import com.pico.spatial.core.math.Color4
 import com.pico.spatial.core.math.EulerAngles
 import com.pico.spatial.core.math.Vector3
 import com.pico.spatial.ui.foundation.content.SpatialView
-import com.pico.spatial.ui.foundation.gesture.SpatialPointerInfo
 import com.pico.spatial.ui.foundation.gesture.TargetEntity
-import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
+import com.pico.spatial.ui.foundation.gesture.detectSpatialDragGesture
+import com.pico.spatial.ui.foundation.gesture.detectSpatialTapGesture
 import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.PhysicalLengthConverter
 import java.io.File
-import kotlin.math.sin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val TAG = "GreenlightFPS"
+private const val TAG = "Greenlight"
 
-/** Kill-test state: the portal whose clip plane we move, and the user's drag offset (metres). */
-private object ClipState {
+/** Section plane travel (portal-relative metres) shared by the handle and the slider. */
+private const val PLANE_MIN = -0.4f
+private const val PLANE_MAX = 0.4f
+private val PORTAL_POS = Vector3(0f, 1.2f, -0.9f)
+private val PANEL_POS = Vector3(0f, 1.85f, -0.75f)
+private const val PANEL_ID = "review.controls"
+
+/** Everything the input handlers and the frame loop share. All objects are made once. */
+private class Stage {
     var portal: Entity? = null
-    @Volatile var dragOffset = 0f
-    @Volatile var planeY = 0f
+    var world: Entity? = null
+    var model: Entity? = null
+    var section: PortalSectionController? = null
+    val explode = ExplodeController()
+    var measure: MeasureController? = null
+    val sectionHandle = InputHandle("handle.section", 0.32f, PORTAL_POS.y, PORTAL_POS.z + 0.1f, Color4(0.22f, 0.85f, 0.54f, 1f), PLANE_MIN, PLANE_MAX)
+    val explodeHandle = InputHandle("handle.explode", -0.32f, PORTAL_POS.y + 0.2f, PORTAL_POS.z + 0.1f, Color4(0.95f, 0.65f, 0.2f, 1f), 0f, 0.8f)
+
+    /** Perf scenario (scenario.txt = "perf"): plane sweep + explode + preset measure, no logs, no allocation. */
+    var scenario = false
+    var t0 = 0L
+    var measureA = Vector3(0f, 0f, 0f)
+    var measureB = Vector3(0f, 0f, 0f)
+    var scenarioCm = 0f
+
+    val work = object : FrameWorkTracker.Work {
+        override fun systemUpdate(frameTimeNanos: Long) {
+            if (!scenario) return
+            if (t0 == 0L) t0 = frameTimeNanos
+            val t = ((frameTimeNanos - t0) % 4_000_000_000L) / 4e9f // 0..1 over 4 s
+            val tri = if (t < 0.5f) t * 2f else 2f - t * 2f
+            val y = PLANE_MIN + (PLANE_MAX - PLANE_MIN) * tri
+            section?.setY(y)
+            sectionHandle.set(y)
+            explode.setFactor(tri)
+            explodeHandle.set(tri * 0.8f)
+            scenarioCm = Vector3.distance(measureA, measureB) * 100f
+        }
+
+        override fun renderSubmit(frameTimeNanos: Long) {
+            // Bookkeeping only: the SDK submits the scene after this callback.
+            if (scenario && scenarioCm < 0f) scenarioCm = 0f
+        }
+    }
+    val tracker = FrameWorkTracker(work)
 }
 
 /**
- * Kill test: a glTF model loaded at runtime from app storage, shown inside a portal world,
- * cut by the portal's custom clipping plane. The plane sweeps on its own (sine, 4 s period)
- * and a controller-ray / hand drag adds an offset, so `pico-cli emulator input drag` moves it.
+ * M1 review stage: a glTF model loaded at runtime from app storage, shown inside a portal world.
+ * The portal's clip plane is the section; it moves by a 3D drag handle or the slider in
+ * [ReviewControlWindow]. A second handle and slider explode the model; two clicks on the model
+ * measure between the nearest part corners.
  */
 @OptIn(ExperimentalSpatialApi::class)
 @Composable
@@ -60,154 +112,183 @@ fun HomeStage() {
     val converter = LocalPhysicalLengthConverter.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val modelFile = remember {
-        File(ctx.getExternalFilesDir(null), "model.glb")
+    val stage = remember { Stage() }
+    val modelFile = remember { File(ctx.getExternalFilesDir(null), "model.glb") }
+
+    var planeY by remember { mutableFloatStateOf(0f) }
+    var flipped by remember { mutableStateOf(false) }
+    var explode by remember { mutableFloatStateOf(0f) }
+    var measureLabel by remember { mutableStateOf("Click two points to measure") }
+    val panel = panelSize(420.dp, 240.dp)
+
+    fun applyPlane(y: Float, source: String) {
+        val clamped = y.coerceIn(PLANE_MIN, PLANE_MAX)
+        stage.section?.setY(clamped)
+        stage.sectionHandle.set(clamped)
+        planeY = clamped
+        val back = stage.section?.readbackY() ?: Float.NaN
+        Log.i(TAG, "plane y=%.4f slider=%.4f readback=%.4f src=%s".format(clamped, clamped, back, source))
     }
 
-    // Move the clipping plane once per frame. Mode file (clipmode.txt in app storage) picks the test:
-    // "wide" sweeps y over 0..2 m (8 s period), "off" clears the plane, anything else sweeps +-0.3 m.
-    LaunchedEffect(Unit) {
-        val mode =
-            runCatching { File(ctx.getExternalFilesDir(null), "clipmode.txt").readText().trim() }
-                .getOrDefault("narrow")
-        Log.i(TAG, "clip mode=$mode")
-        val t0 = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { now ->
-                val t = (now - t0) / 1e9f
-                val y =
-                    if (mode.startsWith("hold:")) mode.removePrefix("hold:").toFloat()
-                    else if (mode.startsWith("sweep:")) mode.removePrefix("sweep:").split(",").let { (c, a) ->
-                        c.toFloat() + a.toFloat() * sin(t * (2f * Math.PI.toFloat() / 4f))
-                    }
-                    else if (mode == "wide") 1.0f + 1.0f * sin(t * (2f * Math.PI.toFloat() / 8f))
-                    else -0.1f + 0.3f * sin(t * (2f * Math.PI.toFloat() / 4f))
-                ClipState.planeY = y + ClipState.dragOffset
-                ClipState.portal?.components?.get(PortalComponent::class.java)?.apply {
-                    if (mode == "sample") {
-                        customClippingPlane = PortalPlane(position = Vector3(0f, 0f, 0f), normal = Vector3(1f, 1f, 0f))
-                        if (t.toInt() % 5 == 0 && (now / 16_000_000L) % 60 == 0L)
-                            Log.i(TAG, "readback plane=$customClippingPlane allowClipping=$allowClipping")
-                    } else if (mode == "off") clearCustomPlane(PortalPlaneType.CLIPPING)
-                    else
-                        customClippingPlane =
-                            PortalPlane(position = Vector3(0f, ClipState.planeY, 0f), normal = Vector3(0f, -1f, 0f))
-                }
-            }
-        }
+    fun applyExplode(f: Float, source: String) {
+        val v = f.coerceIn(0f, 1f)
+        stage.explode.setFactor(v)
+        stage.explodeHandle.set(v * 0.8f)
+        explode = v
+        Log.i(TAG, "explode factor=%.3f src=%s".format(v, source))
+        if (v >= 0.999f) for (line in stage.explode.displacementReport(stage.world)) Log.i(TAG, "EXPLODE_DUMP $line")
     }
 
-    // Per-second frame stats from Choreographer (app UI thread vsync), logged under GreenlightFPS.
     DisposableEffect(Unit) {
-        val choreographer = Choreographer.getInstance()
-        var last = 0L
-        var windowStart = 0L
-        var frames = 0
-        var worstNs = 0L
-        var over16 = 0
-        var over11 = 0
-        val cb =
-            object : Choreographer.FrameCallback {
-                override fun doFrame(frameTimeNanos: Long) {
-                    if (last != 0L) {
-                        val dt = frameTimeNanos - last
-                        frames++
-                        if (dt > worstNs) worstNs = dt
-                        if (dt > 16_700_000L) over16++
-                        if (dt > 11_100_000L) over11++
-                    } else {
-                        windowStart = frameTimeNanos
-                    }
-                    last = frameTimeNanos
-                    if (frameTimeNanos - windowStart >= 1_000_000_000L) {
-                        Log.i(
-                            TAG,
-                            "fps=$frames worstMs=${"%.2f".format(worstNs / 1e6)} " +
-                                "over16.7=$over16 over11.1=$over11 planeY=${"%.3f".format(ClipState.planeY)}",
+        stage.scenario = runCatching { File(ctx.getExternalFilesDir(null), "scenario.txt").readText().trim() }
+            .getOrDefault("") == "perf"
+        Log.i(TAG, "scenario perf=${stage.scenario}")
+        stage.tracker.start()
+        onDispose { stage.tracker.stop() }
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        SpatialView(
+            modifier =
+                Modifier.fillMaxSize()
+                    .pointerInput(Unit) {
+                        // SDK 6.3.4 order (observed): onDragStart(start, v), onDragEnd(v), onDragCancel(v), onDrag(v);
+                        // v.dragAmount is the per-event delta in px, so it is accumulated.
+                        var base = 0f
+                        detectSpatialDragGesture(
+                            ctx,
+                            TargetEntity.any { e -> e == stage.sectionHandle.entity || e == stage.sectionHandle.rail },
+                            { _, _ -> base = stage.sectionHandle.value; Log.i(TAG, "drag start handle=section base=%.4f".format(base)) },
+                            { Log.i(TAG, "drag end y=%.4f".format(planeY)) },
+                            { Log.i(TAG, "drag cancel y=%.4f".format(planeY)) },
+                            { v ->
+                                val dy = v.dragAmount.y.pxToMeter(density, converter)
+                                base -= dy; applyPlane(base, "handle")
+                                Log.i(TAG, "drag offset=%.4f dy=%.4f raw=%.1f".format(planeY, dy, v.dragAmount.y))
+                            },
                         )
-                        frames = 0
-                        worstNs = 0
-                        over16 = 0
-                        over11 = 0
-                        windowStart = frameTimeNanos
                     }
-                    choreographer.postFrameCallback(this)
-                }
-            }
-        choreographer.postFrameCallback(cb)
-        onDispose { choreographer.removeFrameCallback(cb) }
-    }
-
-    SpatialView(
-        modifier =
-            Modifier.fillMaxSize().pointerInput(Unit) {
-                detectSpatialPointerEvent(
-                    context = ctx,
-                    targetedToEntity = TargetEntity.any(),
-                    onEvent =
-                        object : (List<SpatialPointerInfo>) -> Boolean {
-                            private var lastY = 0f
-
-                            override fun invoke(events: List<SpatialPointerInfo>): Boolean {
-                                events[0].run {
-                                    if (!isDownEvent() || isUpEvent()) {
-                                        val dy = (y - lastY).pxToMeter(density, converter)
-                                        ClipState.dragOffset =
-                                            (ClipState.dragOffset - dy).coerceIn(-0.4f, 0.4f)
-                                        Log.i(TAG, "drag offset=${ClipState.dragOffset}")
-                                    }
-                                    lastY = y
-                                }
-                                return true
-                            }
+                    .pointerInput(Unit) {
+                        var base = 0f
+                        detectSpatialDragGesture(
+                            ctx,
+                            TargetEntity.any { e -> e == stage.explodeHandle.entity || e == stage.explodeHandle.rail },
+                            { _, _ -> base = stage.explodeHandle.value },
+                            { Log.i(TAG, "explode drag end") },
+                            { },
+                            { v ->
+                                val dy = v.dragAmount.y.pxToMeter(density, converter)
+                                base -= dy; applyExplode(base / 0.8f, "handle")
+                            },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectSpatialTapGesture(ctx, TargetEntity.any { e -> stage.measure != null && isPartOf(e, stage.model) }) { tap ->
+                            val m = stage.measure ?: return@detectSpatialTapGesture
+                            val model = stage.model ?: return@detectSpatialTapGesture
+                            val p = tap.position
+                            val scene = Vector3(p.x.pxToMeter(density, converter), p.y.pxToMeter(density, converter), p.z.pxToMeter(density, converter))
+                            val local = model.convertPositionFrom(scene, stage.world ?: model)
+                            val node = tap.targetEntity ?: model
+                            val cm = m.click(node, local)
+                            Log.i(TAG, "measure click node=${node.getName()} raw=${p.x},${p.y},${p.z} model=$local")
+                            if (cm != null) {
+                                measureLabel = "%.1f cm".format(cm)
+                                Log.i(TAG, "MEASURE_RESULT %.1f cm".format(cm))
+                            } else measureLabel = "Click the second point"
+                        }
+                    },
+            attachments = {
+                AttachmentPanel(PANEL_ID, panel, AttachmentPanelComponent.Alignment.CENTER) {
+                    ReviewControlWindow(
+                        planeFraction = (planeY - PLANE_MIN) / (PLANE_MAX - PLANE_MIN),
+                        onPlaneFraction = { f -> applyPlane(PLANE_MIN + f * (PLANE_MAX - PLANE_MIN), "slider") },
+                        planeLabel = "%+.3f m".format(planeY),
+                        flipped = flipped,
+                        onFlip = {
+                            flipped = !flipped
+                            stage.section?.setFlipped(flipped)
+                            Log.i(TAG, "plane flip=$flipped")
                         },
-                )
-            }
-    ) { content, _ ->
-        val world =
-            Entity().apply {
-                components.set(TransformComponent().apply { setPosition(Vector3(0f, 0f, 0f)) })
-                components.set(PortalWorldComponent())
-            }
-        world.enabled = true
-        content.addEntity(world)
-
-        val portal =
-            Entity().apply {
-                components.set(
-                    ModelComponent(MeshResource.createPlane(1.4f, 1.4f, 0.05f), PortalMaterial())
-                )
-                components.set(TransformComponent().apply { setPosition(Vector3(0f, 1.2f, -0.9f)) })
-                components.set(PortalComponent(world, true, true, true, true))
-            }
-        portal.enabled = true
-        content.addEntity(portal)
-        ClipState.portal = portal
-
-        scope.launch {
-            val started = System.nanoTime()
-            val model =
-                withContext(Dispatchers.IO) {
-                    runCatching { Entity.load("file://" + modelFile.absolutePath) }
-                        .onFailure { Log.e(TAG, "load failed: ${modelFile.absolutePath}", it) }
-                        .getOrNull()
-                } ?: return@launch
-            Log.i(
-                TAG,
-                "loaded ${modelFile.name} (${modelFile.length()} bytes) in " +
-                    "${(System.nanoTime() - started) / 1_000_000} ms, main=${Thread.currentThread().name}",
-            )
-            model.components.set(
-                TransformComponent().apply {
-                    setPosition(Vector3(0f, 0.75f, -1.5f))
-                    setScaleVector(Vector3(0.8f))
-                    setEulerAngles(EulerAngles(0f, 30f, 0f))
+                        explode = explode,
+                        onExplode = { f -> applyExplode(f, "slider") },
+                        measureLabel = measureLabel,
+                    )
                 }
-            )
-            model.enabled = true
-            world.addChild(model)
+            },
+        ) { content, attachments ->
+            val world =
+                Entity().apply {
+                    components.set(TransformComponent().apply { setPosition(Vector3(0f, 0f, 0f)) })
+                    components.set(PortalWorldComponent())
+                }
+            world.enabled = true
+            content.addEntity(world)
+            stage.world = world
+
+            val portal =
+                Entity().apply {
+                    components.set(ModelComponent(MeshResource.createPlane(1.4f, 1.4f, 0.05f), PortalMaterial()))
+                    components.set(TransformComponent().apply { setPosition(PORTAL_POS) })
+                    components.set(PortalComponent(world, true, true, true, true))
+                }
+            portal.enabled = true
+            content.addEntity(portal)
+            stage.portal = portal
+            stage.section = PortalSectionController(portal).also { it.setY(PLANE_MAX) }
+            stage.sectionHandle.set(PLANE_MAX)
+            planeY = PLANE_MAX
+            content.addEntity(stage.sectionHandle.entity)
+            content.addEntity(stage.sectionHandle.rail)
+            content.addEntity(stage.explodeHandle.entity)
+            content.addEntity(stage.explodeHandle.rail)
+            attachments.entity(PANEL_ID)?.let { panelEntity ->
+                panelEntity.components.set(TransformComponent().apply { setPosition(PANEL_POS) })
+                content.addEntity(panelEntity)
+                Log.i(TAG, "control panel attached at $PANEL_POS")
+            } ?: Log.w(TAG, "control panel entity missing")
+
+            scope.launch {
+                val started = System.nanoTime()
+                val model =
+                    withContext(Dispatchers.IO) {
+                        runCatching { Entity.load("file://" + modelFile.absolutePath) }
+                            .onFailure { Log.e(TAG, "load failed: ${modelFile.absolutePath}", it) }
+                            .getOrNull()
+                    } ?: return@launch
+                Log.i(TAG, "loaded ${modelFile.name} (${modelFile.length()} bytes) in ${(System.nanoTime() - started) / 1_000_000} ms")
+                model.setName("model")
+                model.components.set(
+                    TransformComponent().apply {
+                        setPosition(Vector3(0f, 0.75f, -1.5f))
+                        setScaleVector(Vector3(0.8f))
+                        setEulerAngles(EulerAngles(0f, 30f, 0f))
+                    }
+                )
+                model.enabled = true
+                world.addChild(model)
+                stage.model = model
+                stage.explode.attach(model)
+                stage.measure = MeasureController(model).also { m ->
+                    val b = model.getVisualBounds(model, true, false)
+                    stage.measureA = b.min
+                    stage.measureB = b.max
+                }
+                MeasureController.addColliders(model)
+                Log.i(TAG, "explode parts=${stage.explode.partCount}")
+            }
         }
+
     }
+}
+
+private fun isPartOf(e: Entity, model: Entity?): Boolean {
+    var cur: Entity? = e
+    while (cur != null) {
+        if (cur === model) return true
+        cur = cur.getParent()
+    }
+    return false
 }
 
 private fun Float.pxToMeter(density: Density, converter: PhysicalLengthConverter) =

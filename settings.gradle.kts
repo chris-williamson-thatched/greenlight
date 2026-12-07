@@ -30,3 +30,4 @@ dependencyResolutionManagement {
 rootProject.name = "Greenlight"
 
 include(":app")
+include(":core:spatial")
