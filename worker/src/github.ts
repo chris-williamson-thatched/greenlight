@@ -11,6 +11,7 @@ const Body = z.object({
   verdict: z.enum(["Greenlit", "Changes requested", "Rejected"]),
   title: z.string().min(1).max(256),
   body: z.string().min(1).max(60000),
+  // Labels are derived here from the verdict; client labels are ignored (no free-text labels with our token).
   labels: z.array(z.string()).max(10).optional(),
 });
 
@@ -33,7 +34,8 @@ export async function handleGithubIssue(req: Request, env: Env): Promise<Respons
   }
   if (!env.GITHUB_TOKEN) return json({ error: "no token" }, 500);
 
-  const { title, body, labels } = parsed.data;
+  const { title, body, verdict } = parsed.data;
+  const labels = ["review", verdict === "Greenlit" ? "greenlit" : "needs-work"];
   let up: Response;
   try {
     up = await fetch(`${env.GITHUB_API}/repos/${env.GITHUB_REPO}/issues`, {

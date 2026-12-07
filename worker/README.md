@@ -16,3 +16,6 @@ Typecheck: `npx tsc --noEmit`.
 
 ## Deploy
 NOT done. No `wrangler login`, no deploy, no real token has been used.
+
+## Before any deploy (not done)
+The route has no caller auth yet. Before a real deploy add a shared secret header checked in constant time, a per-client rate limit, and use a fine-grained token limited to issues:write on the one repo.
