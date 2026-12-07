@@ -22,7 +22,10 @@ class NoPortalCrossableTest {
         val files = sources()
         assertTrue("expected Kotlin sources to scan", files.size >= 5)
         val offenders = files.filter { f ->
-            f.readLines().any { line -> !line.trimStart().startsWith("//") && !line.trimStart().startsWith("*") && line.contains("PortalCrossableComponent(") }
+            f.readLines().any { line ->
+                val t = line.trimStart()
+                !t.startsWith("//") && !t.startsWith("*") && line.contains("PortalCrossableComponent(")
+            }
         }
         assertEquals("PortalCrossableComponent constructed in: $offenders", emptyList<File>(), offenders)
     }

@@ -42,6 +42,13 @@ android {
 
 dependencies {
     implementation(project(":core:spatial"))
+    implementation(project(":core:model"))
+    implementation(project(":core:data"))
+    implementation(project(":core:designsystem"))
+    implementation(project(":feature:gallery"))
+    implementation(project(":feature:review"))
+    implementation(project(":feature:report"))
+    implementation(libs.koin.android)
     implementation(libs.androidx.core.ktx)
     implementation(platform(libs.spatial.bom))
     implementation(libs.spatial.core)
@@ -57,13 +64,4 @@ dependencies {
     androidTestImplementation(libs.androidx.junit)
     androidTestImplementation(libs.androidx.espresso.core)
     debugImplementation(libs.androidx.ui.tooling.preview)
-}
-
-configurations.all {
-    resolutionStrategy {
-        exclude("androidx.compose.ui", "ui")
-        exclude("androidx.compose.ui", "ui-graphics")
-        exclude("androidx.compose.ui", "ui-text")
-        exclude("androidx.compose.foundation", "foundation")
-    }
 }

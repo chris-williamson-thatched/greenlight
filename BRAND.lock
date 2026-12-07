@@ -1,0 +1,55 @@
+{
+  "app": "greenlight",
+  "kind": "SELL",
+  "status": "approved",
+  "version": 0,
+  "approved_by": "chair:study-look:/Users/thar/.workflow/scratch/contests/build-with-ai-pico-space-program/LOOK.md",
+  "approved_at": "",
+  "method_run": "/Users/thar/.workflow/scratch/contests/build-with-ai-pico-space-program/LOOK.md",
+  "lane": {
+    "accent": "#26BFBF",
+    "highlight": "#CFE600"
+  },
+  "light": {
+    "bg": "#F7F6F2",
+    "surface": "#FFFFFF",
+    "ink": "#15191E",
+    "muted": "#5A6470",
+    "line": "#D9DDE2",
+    "accent": "#26BFBF",
+    "tint": "#DFF5F5",
+    "highlight": "#CFE600",
+    "success": "#1F8A4C",
+    "warn": "#B86E00",
+    "error": "#C0392B"
+  },
+  "dark": {
+    "bg": "#0F1216",
+    "surface": "#171C22",
+    "ink": "#ECEEF1",
+    "muted": "#9AA4AE",
+    "line": "#2A323B",
+    "accent": "#26BFBF",
+    "tint": "#123A3A",
+    "highlight": "#CFE600",
+    "success": "#3FBF73",
+    "warn": "#E0A030",
+    "error": "#F0655A"
+  },
+  "chart": [
+    "#26BFBF",
+    "#CFE600",
+    "#F0655A",
+    "#8A9BB0",
+    "#E0A030"
+  ],
+  "type": {
+    "display": "Space Grotesk",
+    "body": "IBM Plex Sans",
+    "mono": "JetBrains Mono"
+  },
+  "motion": {},
+  "print": {},
+  "allow_external": [],
+  "tolerance_de00": 1.0
+}

@@ -1,5 +1,6 @@
 package ai.thatched.greenlight.feature.review
 
+import ai.thatched.greenlight.core.designsystem.BrandTokens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -25,10 +26,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Panel = Color(0xE6101418)
-private val Track = Color(0xFF2A3038)
-private val Accent = Color(0xFF39D98A)
-private val Ink = Color(0xFFE8EDF2)
+// Colours come from BRAND.lock (dark theme) via BrandTokens; never inline hex here.
+private val Brand = BrandTokens.Dark
+private val Panel = Color(Brand.surface)
+private val Track = Color(Brand.line)
+private val Accent = Color(Brand.accent)
+private val Ink = Color(Brand.ink)
+private val OnAccent = Color(Brand.bg)
 
 /**
  * Minimal review controls under the 3D view: section height (synced with the 3D handle),
@@ -44,14 +48,14 @@ fun ReviewControlWindow(
     explode: Float,
     onExplode: (Float) -> Unit,
     measureLabel: String,
-    modifier: Modifier = Modifier,
+    modifier: Modifier = Modifier
 ) {
     Column(
         modifier
             .width(560.dp)
             .background(Panel, RoundedCornerShape(20.dp))
             .padding(horizontal = 20.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("Section $planeLabel", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(150.dp))
@@ -62,7 +66,7 @@ fun ReviewControlWindow(
                     .pointerInput(Unit) { detectTapGestures { onFlip() } }
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                BasicText("Flip", style = TextStyle(if (flipped) Color.Black else Ink, 16.sp))
+                BasicText("Flip", style = TextStyle(if (flipped) OnAccent else Ink, 16.sp))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -85,7 +89,7 @@ private fun FractionSlider(value: Float, onValue: (Float) -> Unit, modifier: Mod
             .pointerInput(Unit) {
                 detectHorizontalDragGestures { change, _ -> onValue((change.position.x / size.width).coerceIn(0f, 1f)) }
             },
-        contentAlignment = Alignment.CenterStart,
+        contentAlignment = Alignment.CenterStart
     ) {
         Box(Modifier.fillMaxWidth().height(6.dp).background(Track, RoundedCornerShape(3.dp)))
         Box(

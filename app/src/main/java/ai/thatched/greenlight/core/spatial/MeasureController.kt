@@ -19,6 +19,7 @@ import com.pico.spatial.core.math.Vector3
 class MeasureController(private val model: Entity) {
     private var first: Vector3? = null
     private var firstRaw: Vector3? = null
+
     /** Distance in cm between the unsnapped hit points of the last completed pair (logging only). */
     var lastRawCm = Float.NaN
         private set
@@ -80,12 +81,20 @@ class MeasureController(private val model: Entity) {
             val mesh = runCatching { mc.javaClass.getMethod("getMesh").invoke(mc) as MeshResource? }.getOrNull() ?: return null
             val pos = mesh.getPositions()
             if (pos.size < 3) return null
-            var lx = Float.MAX_VALUE; var ly = lx; var lz = lx
-            var hx = -Float.MAX_VALUE; var hy = hx; var hz = hx
+            var lx = Float.MAX_VALUE
+            var ly = lx
+            var lz = lx
+            var hx = -Float.MAX_VALUE
+            var hy = hx
+            var hz = hx
             var i = 0
             while (i + 2 < pos.size) {
-                lx = minOf(lx, pos[i]); ly = minOf(ly, pos[i + 1]); lz = minOf(lz, pos[i + 2])
-                hx = maxOf(hx, pos[i]); hy = maxOf(hy, pos[i + 1]); hz = maxOf(hz, pos[i + 2])
+                lx = minOf(lx, pos[i])
+                ly = minOf(ly, pos[i + 1])
+                lz = minOf(lz, pos[i + 2])
+                hx = maxOf(hx, pos[i])
+                hy = maxOf(hy, pos[i + 1])
+                hz = maxOf(hz, pos[i + 2])
                 i += 3
             }
             return (Vector3(lx, ly, lz) to Vector3(hx, hy, hz)).also { bounds[e] = it }
@@ -105,7 +114,8 @@ class MeasureController(private val model: Entity) {
                 val shape = runCatching { ShapeResource.createStaticMesh(mesh!!) }.getOrNull()
                     ?: tb?.let { (lo, hi) ->
                         val size = Vector3(maxOf(hi.x - lo.x, MIN_SIDE), maxOf(hi.y - lo.y, MIN_SIDE), maxOf(hi.z - lo.z, MIN_SIDE))
-                        ShapeResource.createBox(size).offsetByTranslation(Vector3((lo.x + hi.x) / 2f, (lo.y + hi.y) / 2f, (lo.z + hi.z) / 2f))
+                        val centre = Vector3((lo.x + hi.x) / 2f, (lo.y + hi.y) / 2f, (lo.z + hi.z) / 2f)
+                        ShapeResource.createBox(size).offsetByTranslation(centre)
                     }
                 try {
                     if (shape != null) {
@@ -116,7 +126,11 @@ class MeasureController(private val model: Entity) {
                 } catch (e: Exception) {
                     android.util.Log.w("Greenlight", "collider skipped node=${root.getName()}: ${e.message}")
                 }
-                android.util.Log.i("Greenlight", "collider node=${root.getName()} kind=${if (mesh != null && shape != null && tb != null) "mesh" else "box"} lo=${tb?.first} hi=${tb?.second}")
+                android.util.Log.i(
+                    "Greenlight",
+                    "collider node=${root.getName()} kind=${if (mesh != null && shape != null && tb != null) "mesh" else "box"} " +
+                        "lo=${tb?.first} hi=${tb?.second}"
+                )
             }
             for (c in root.getChildren()) n += addColliders(c)
             return n

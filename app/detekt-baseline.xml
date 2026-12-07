@@ -1,0 +1,22 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>CyclomaticComplexMethod:HomeStage.kt$@OptIn(ExperimentalSpatialApi::class) @Composable fun HomeStage()</ID>
+    <ID>LongMethod:HomeStage.kt$@OptIn(ExperimentalSpatialApi::class) @Composable fun HomeStage()</ID>
+    <ID>MagicNumber:ExplodeController.kt$ExplodeController$0.05f</ID>
+    <ID>MagicNumber:ExplodeController.kt$ExplodeController$0.5f</ID>
+    <ID>MagicNumber:ExplodeController.kt$ExplodeController$1e-4f</ID>
+    <ID>MagicNumber:ExplodeController.kt$ExplodeController$1e-6f</ID>
+    <ID>MagicNumber:ExplodeController.kt$ExplodeController$2.399963f</ID>
+    <ID>MagicNumber:ExplodeController.kt$ExplodeController$3</ID>
+    <ID>MagicNumber:HomeStage.kt$Stage.&lt;no name provided&gt;$0.5f</ID>
+    <ID>MagicNumber:HomeStage.kt$Stage.&lt;no name provided&gt;$4_000_000_000L</ID>
+    <ID>MagicNumber:HomeStage.kt$Stage.&lt;no name provided&gt;$4e9f</ID>
+    <ID>MagicNumber:InputHandle.kt$InputHandle$1000f</ID>
+    <ID>MagicNumber:MeasureController.kt$MeasureController$100f</ID>
+    <ID>MagicNumber:MeasureController.kt$MeasureController.Companion$3</ID>
+    <ID>ReturnCount:MeasureController.kt$MeasureController.Companion$fun trueBounds(e: Entity): Pair&lt;Vector3, Vector3&gt;?</ID>
+    <ID>TooGenericExceptionCaught:MeasureController.kt$MeasureController.Companion$e: Exception</ID>
+  </CurrentIssues>
+</SmellBaseline>

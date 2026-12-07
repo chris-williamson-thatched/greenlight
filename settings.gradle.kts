@@ -31,3 +31,10 @@ rootProject.name = "Greenlight"
 
 include(":app")
 include(":core:spatial")
+include(":core:model")
+include(":core:data")
+include(":core:designsystem")
+include(":core:testing")
+include(":feature:gallery")
+include(":feature:review")
+include(":feature:report")

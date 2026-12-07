@@ -58,6 +58,12 @@
 
         </activity>
 
+        <!-- Stable launch name for `am start -n ai.thatched.greenlight/.MainActivity` (T1). -->
+        <activity-alias
+            android:name=".MainActivity"
+            android:exported="true"
+            android:targetActivity=".platform.LaunchActivity" />
+
         <meta-data android:name="icon.3d.list" android:resource="@array/icon_3d_list" />
         <meta-data android:name="icon.sdf.list" android:resource="@array/icon_sdf_list" />
     </application>

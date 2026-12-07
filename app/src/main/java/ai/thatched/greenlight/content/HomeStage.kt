@@ -7,11 +7,17 @@ import ai.thatched.greenlight.core.spatial.FrameWorkTracker
 import ai.thatched.greenlight.core.spatial.InputHandle
 import ai.thatched.greenlight.core.spatial.MeasureController
 import ai.thatched.greenlight.core.spatial.PortalSectionController
+import ai.thatched.greenlight.core.data.AssetStore
+import ai.thatched.greenlight.core.data.GlbLoaderRepository
+import ai.thatched.greenlight.core.model.AssetInfo
+import ai.thatched.greenlight.feature.gallery.GalleryWindow
 import ai.thatched.greenlight.feature.review.ReviewControlWindow
+import androidx.compose.runtime.collectAsState
+import kotlinx.coroutines.delay
+import org.koin.core.context.GlobalContext
 import android.util.Log
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -48,9 +54,7 @@ import com.pico.spatial.ui.platform.LengthUnit
 import com.pico.spatial.ui.platform.LocalPhysicalLengthConverter
 import com.pico.spatial.ui.platform.PhysicalLengthConverter
 import java.io.File
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private const val TAG = "Greenlight"
 
@@ -60,6 +64,9 @@ private const val PLANE_MAX = 0.4f
 private val PORTAL_POS = Vector3(0f, 1.2f, -0.9f)
 private val PANEL_POS = Vector3(0f, 1.85f, -0.75f)
 private const val PANEL_ID = "review.controls"
+private val GALLERY_POS = Vector3(-1.15f, 1.35f, -1.25f)
+private const val GALLERY_ID = "gallery.window"
+private const val WARM_GAP_MS = 1500L
 
 /** Everything the input handlers and the frame loop share. All objects are made once. */
 private class Stage {
@@ -70,8 +77,10 @@ private class Stage {
     var section: PortalSectionController? = null
     val explode = ExplodeController()
     var measure: MeasureController? = null
-    val sectionHandle = InputHandle("handle.section", 0.32f, PORTAL_POS.y, PORTAL_POS.z + 0.1f, Color4(0.22f, 0.85f, 0.54f, 1f), PLANE_MIN, PLANE_MAX)
-    val explodeHandle = InputHandle("handle.explode", -0.32f, PORTAL_POS.y + 0.2f, PORTAL_POS.z + 0.1f, Color4(0.95f, 0.65f, 0.2f, 1f), 0f, 0.8f)
+    val sectionHandle =
+        InputHandle("handle.section", 0.32f, PORTAL_POS.y, PORTAL_POS.z + 0.1f, Color4(0.22f, 0.85f, 0.54f, 1f), PLANE_MIN, PLANE_MAX)
+    val explodeHandle =
+        InputHandle("handle.explode", -0.32f, PORTAL_POS.y + 0.2f, PORTAL_POS.z + 0.1f, Color4(0.95f, 0.65f, 0.2f, 1f), 0f, 0.8f)
 
     /** Perf scenario (scenario.txt = "perf"): plane sweep + explode + preset measure, no logs, no allocation. */
     var scenario = false
@@ -117,12 +126,17 @@ fun HomeStage() {
     val scope = rememberCoroutineScope()
     val stage = remember { Stage() }
     val modelFile = remember { File(ctx.getExternalFilesDir(null), "model.glb") }
+    val repo = remember { GlobalContext.get().get<GlbLoaderRepository>() }
+    val assets = remember { GlobalContext.get().get<AssetStore>() }
+    val loadState by repo.state.collectAsState()
+    var recent by remember { mutableStateOf(emptyList<AssetInfo>()) }
 
     var planeY by remember { mutableFloatStateOf(0f) }
     var flipped by remember { mutableStateOf(false) }
     var explode by remember { mutableFloatStateOf(0f) }
     var measureLabel by remember { mutableStateOf("Click two points to measure") }
     val panel = panelSize(420.dp, 240.dp)
+    val galleryPanel = panelSize(400.dp, 320.dp)
 
     fun applyPlane(y: Float, source: String) {
         val clamped = y.coerceIn(PLANE_MIN, PLANE_MAX)
@@ -154,66 +168,83 @@ fun HomeStage() {
     Box(Modifier.fillMaxSize()) {
         SpatialView(
             modifier =
-                Modifier.fillMaxSize()
-                    .pointerInput(Unit) {
-                        // SDK 6.3.4 order (observed): onDragStart(start, v), onDragEnd(v), onDragCancel(v), onDrag(v);
-                        // v.dragAmount is the per-event delta in px, so it is accumulated.
-                        var base = 0f
-                        detectSpatialDragGesture(
-                            ctx,
-                            TargetEntity.any { e -> e == stage.sectionHandle.entity || e == stage.sectionHandle.rail },
-                            { _, _ -> base = stage.sectionHandle.value; Log.i(TAG, "drag start handle=section base=%.4f".format(base)) },
-                            { Log.i(TAG, "drag end y=%.4f".format(planeY)) },
-                            { Log.i(TAG, "drag cancel y=%.4f".format(planeY)) },
-                            { v ->
-                                val dy = v.dragAmount.y.pxToMeter(density, converter)
-                                base -= dy; applyPlane(base, "handle")
-                                Log.i(TAG, "drag offset=%.4f dy=%.4f raw=%.1f".format(planeY, dy, v.dragAmount.y))
-                            },
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        var base = 0f
-                        detectSpatialDragGesture(
-                            ctx,
-                            TargetEntity.any { e -> e == stage.explodeHandle.entity || e == stage.explodeHandle.rail },
-                            { _, _ -> base = stage.explodeHandle.value },
-                            { Log.i(TAG, "explode drag end") },
-                            { },
-                            { v ->
-                                val dy = v.dragAmount.y.pxToMeter(density, converter)
-                                base -= dy; applyExplode(base / 0.8f, "handle")
-                            },
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        detectSpatialTapGesture(ctx, TargetEntity.any { e -> stage.measure != null && isPartOf(e, stage.model) }) { tap ->
-                            val m = stage.measure ?: return@detectSpatialTapGesture
-                            val model = stage.model ?: return@detectSpatialTapGesture
-                            val p = tap.position
-                            // tap.position is the SDK pointer hit on the part's collider (3D, view-local px).
-                            // The converter resolves it in the portal world's space (it ignores transforms below
-                            // the portal world), so map it to the world entity, then the hierarchy takes it to model space.
-                            val world = stage.world ?: return@detectSpatialTapGesture
-                            val hitWorld = stage.content?.convertPosition(Vector3(p.x, p.y, p.z), ViewCoordinateSpace.Local, world)
-                                ?: return@detectSpatialTapGesture
-                            val local = model.convertPositionFrom(hitWorld, world)
-                            val node = tap.targetEntity ?: model
-                            val cm = m.click(node, local)
-                            // Hit point in the part's own frame against its true bounds (5 mm tolerance): proves the tap landed on that part.
-                            val partPt = node.convertPositionFrom(local, model)
-                            val inside = MeasureController.trueBounds(node)?.let { (lo, hi) ->
-                                val t = 0.005f / maxOf(Vector3.distance(node.convertPositionFrom(Vector3(0f, 0f, 0f), model), node.convertPositionFrom(Vector3(1f, 0f, 0f), model)).let { 1f / it }, 1e-6f)
-                                partPt.x in lo.x - t..hi.x + t && partPt.y in lo.y - t..hi.y + t && partPt.z in lo.z - t..hi.z + t
-                            }
-                            Log.i(TAG, "measure click node=${node.getName()} raw=${p.x},${p.y},${p.z} world=$hitWorld model=$local part=$partPt inPart=$inside snap=${m.snap}")
-                            if (cm != null) {
-                                measureLabel = "%.1f cm".format(cm)
-                                Log.i(TAG, "MEASURE_RESULT %.1f cm".format(cm))
-                                Log.i(TAG, "MEASURE_RAW snapped=%.2f cm raw=%.2f cm".format(cm, m.lastRawCm))
-                            } else measureLabel = "Click the second point"
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    // SDK 6.3.4 order (observed): onDragStart(start, v), onDragEnd(v), onDragCancel(v), onDrag(v);
+                    // v.dragAmount is the per-event delta in px, so it is accumulated.
+                    var base = 0f
+                    detectSpatialDragGesture(
+                        ctx,
+                        TargetEntity.any { e -> e == stage.sectionHandle.entity || e == stage.sectionHandle.rail },
+                        { _, _ ->
+                            base = stage.sectionHandle.value
+                            Log.i(TAG, "drag start handle=section base=%.4f".format(base))
+                        },
+                        { Log.i(TAG, "drag end y=%.4f".format(planeY)) },
+                        { Log.i(TAG, "drag cancel y=%.4f".format(planeY)) },
+                        { v ->
+                            val dy = v.dragAmount.y.pxToMeter(density, converter)
+                            base -= dy
+                            applyPlane(base, "handle")
+                            Log.i(TAG, "drag offset=%.4f dy=%.4f raw=%.1f".format(planeY, dy, v.dragAmount.y))
                         }
-                    },
+                    )
+                }
+                .pointerInput(Unit) {
+                    var base = 0f
+                    detectSpatialDragGesture(
+                        ctx,
+                        TargetEntity.any { e -> e == stage.explodeHandle.entity || e == stage.explodeHandle.rail },
+                        { _, _ -> base = stage.explodeHandle.value },
+                        { Log.i(TAG, "explode drag end") },
+                        { },
+                        { v ->
+                            val dy = v.dragAmount.y.pxToMeter(density, converter)
+                            base -= dy
+                            applyExplode(base / 0.8f, "handle")
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectSpatialTapGesture(ctx, TargetEntity.any { e -> stage.measure != null && isPartOf(e, stage.model) }) { tap ->
+                        val m = stage.measure ?: return@detectSpatialTapGesture
+                        val model = stage.model ?: return@detectSpatialTapGesture
+                        val p = tap.position
+                        // tap.position is the SDK pointer hit on the part's collider (3D, view-local px).
+                        // The converter resolves it in the portal world's space (it ignores transforms below
+                        // the portal world), so map it to the world entity, then the hierarchy takes it to model space.
+                        val world = stage.world ?: return@detectSpatialTapGesture
+                        val hitWorld = stage.content?.convertPosition(Vector3(p.x, p.y, p.z), ViewCoordinateSpace.Local, world)
+                            ?: return@detectSpatialTapGesture
+                        val local = model.convertPositionFrom(hitWorld, world)
+                        val node = tap.targetEntity ?: model
+                        val cm = m.click(node, local)
+                        // Hit point in the part's own frame against its true bounds (5 mm tolerance): proves the tap landed on that part.
+                        val partPt = node.convertPositionFrom(local, model)
+                        val inside = MeasureController.trueBounds(node)?.let { (lo, hi) ->
+                            val t = 0.005f / maxOf(
+                                Vector3.distance(
+                                    node.convertPositionFrom(Vector3(0f, 0f, 0f), model),
+                                    node.convertPositionFrom(Vector3(1f, 0f, 0f), model)
+                                ).let { 1f / it },
+                                1e-6f
+                            )
+                            partPt.x in lo.x - t..hi.x + t && partPt.y in lo.y - t..hi.y + t && partPt.z in lo.z - t..hi.z + t
+                        }
+                        Log.i(
+                            TAG,
+                            "measure click node=${node.getName()} raw=${p.x},${p.y},${p.z} world=$hitWorld " +
+                                "model=$local part=$partPt inPart=$inside snap=${m.snap}"
+                        )
+                        if (cm != null) {
+                            measureLabel = "%.1f cm".format(cm)
+                            Log.i(TAG, "MEASURE_RESULT %.1f cm".format(cm))
+                            Log.i(TAG, "MEASURE_RAW snapped=%.2f cm raw=%.2f cm".format(cm, m.lastRawCm))
+                        } else {
+                            measureLabel = "Click the second point"
+                        }
+                    }
+                },
             attachments = {
                 AttachmentPanel(PANEL_ID, panel, AttachmentPanelComponent.Alignment.CENTER) {
                     ReviewControlWindow(
@@ -228,10 +259,17 @@ fun HomeStage() {
                         },
                         explode = explode,
                         onExplode = { f -> applyExplode(f, "slider") },
-                        measureLabel = measureLabel,
+                        measureLabel = measureLabel
                     )
                 }
-            },
+                AttachmentPanel(GALLERY_ID, galleryPanel, AttachmentPanelComponent.Alignment.CENTER) {
+                    GalleryWindow(
+                        state = loadState,
+                        recent = recent,
+                        onOpen = { a -> Log.i(TAG, "gallery open ${a.name} (only the pushed model is on disk in M2)") }
+                    )
+                }
+            }
         ) { content, attachments ->
             val world =
                 Entity().apply {
@@ -264,21 +302,24 @@ fun HomeStage() {
                 content.addEntity(panelEntity)
                 Log.i(TAG, "control panel attached at $PANEL_POS")
             } ?: Log.w(TAG, "control panel entity missing")
+            attachments.entity(GALLERY_ID)?.let { galleryEntity ->
+                galleryEntity.components.set(
+                    TransformComponent().apply {
+                        setPosition(GALLERY_POS)
+                        setEulerAngles(EulerAngles(0f, 25f, 0f))
+                    }
+                )
+                content.addEntity(galleryEntity)
+                Log.i(TAG, "gallery window attached at $GALLERY_POS")
+            } ?: Log.w(TAG, "gallery window entity missing")
 
-            scope.launch {
-                val started = System.nanoTime()
-                val model =
-                    withContext(Dispatchers.IO) {
-                        runCatching { Entity.load("file://" + modelFile.absolutePath) }
-                            .onFailure { Log.e(TAG, "load failed: ${modelFile.absolutePath}", it) }
-                            .getOrNull()
-                    } ?: return@launch
-                Log.i(TAG, "loaded ${modelFile.name} (${modelFile.length()} bytes) in ${(System.nanoTime() - started) / 1_000_000} ms")
+            fun place(model: Entity) {
                 model.setName("model")
                 model.components.set(
                     TransformComponent().apply {
                         setPosition(Vector3(0f, 0.75f, -1.5f))
-                        setScaleVector(Vector3(0.8f))
+                        // 1:1 real size (M2): the GLB is in metres.
+                        setScaleVector(Vector3(1f))
                         setEulerAngles(EulerAngles(0f, 30f, 0f))
                     }
                 )
@@ -286,19 +327,45 @@ fun HomeStage() {
                 world.addChild(model)
                 stage.model = model
                 stage.explode.attach(model)
-                stage.measure = MeasureController(model).also { m ->
-                    // measure-snap.txt = "off" disables corner snap (off-corner hit check).
-                    m.snap = runCatching { File(ctx.getExternalFilesDir(null), "measure-snap.txt").readText().trim() }.getOrNull() != "off"
-                    val b = model.getVisualBounds(model, true, false)
-                    stage.measureA = b.min
-                    stage.measureB = b.max
-                }
+                stage.measure =
+                    MeasureController(model).also { m ->
+                        // measure-snap.txt = "off" disables corner snap (off-corner hit check).
+                        m.snap = readExtra(ctx, "measure-snap.txt") != "off"
+                        val b = model.getVisualBounds(model, true, false)
+                        stage.measureA = b.min
+                        stage.measureB = b.max
+                    }
                 MeasureController.addColliders(model)
                 Log.i(TAG, "explode parts=${stage.explode.partCount}")
                 for (line in stage.explode.attachLog) Log.i(TAG, "EXPLODE_DIR $line")
             }
-        }
 
+            suspend fun open(): Entity? {
+                val name = readExtra(ctx, "model-name.txt") ?: modelFile.nameWithoutExtension
+                // The repository reads, hashes and parses off the main thread, then runs the SDK loader on IO.
+                val r = repo.load(modelFile, name) { f -> Entity.load("file://" + f.absolutePath) }
+                recent = assets.recent(RECENT_ROWS)
+                if (r == null) {
+                    Log.e(TAG, "load failed: ${modelFile.absolutePath} state=${repo.state.value}")
+                    return null
+                }
+                Log.i(TAG, "loaded ${modelFile.name} (${modelFile.length()} bytes) in ${r.loadMs} ms")
+                Log.i(TAG, "LOAD_MS name=$name ms=${r.loadMs} warm=${r.warm} tris=${r.asset.metadata.triangleCount}")
+                return r.value
+            }
+
+            scope.launch {
+                place(open() ?: return@launch)
+                // autoreload = N: reopen the same file N times (warm-load test and owner shot).
+                val reloads = readExtra(ctx, "autoreload")?.toIntOrNull() ?: 0
+                repeat(reloads) {
+                    delay(WARM_GAP_MS)
+                    val next = open() ?: return@launch
+                    stage.model?.destroy()
+                    place(next)
+                }
+            }
+        }
     }
 }
 
@@ -313,3 +380,8 @@ private fun isPartOf(e: Entity, model: Entity?): Boolean {
 
 private fun Float.pxToMeter(density: Density, converter: PhysicalLengthConverter) =
     with(density) { converter.dpToLength(this@pxToMeter.toDp(), LengthUnit.Meters) }
+
+private const val RECENT_ROWS = 4
+
+private fun readExtra(ctx: android.content.Context, name: String): String? =
+    runCatching { File(ctx.getExternalFilesDir(null), name).readText().trim() }.getOrNull()

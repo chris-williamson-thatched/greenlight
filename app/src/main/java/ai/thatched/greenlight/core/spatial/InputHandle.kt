@@ -24,14 +24,14 @@ class InputHandle(
     private val baseZ: Float,
     color: Color4,
     private val min: Float,
-    private val max: Float,
+    private val max: Float
 ) {
     val entity: Entity = Entity().apply {
         setName(name)
         components.set(
             ModelComponent(
                 MeshResource.createBox(Vector3(SIZE, SIZE * 0.5f, SIZE), SIZE * 0.2f),
-                UnlitMaterial.create().apply { setBaseColor(color) },
+                UnlitMaterial.create().apply { setBaseColor(color) }
             )
         )
         components.set(TransformComponent().apply { setPosition(Vector3(baseX, baseY, baseZ)) })
@@ -39,7 +39,7 @@ class InputHandle(
         components.set(
             CollisionComponent(
                 listOf(ShapeResource.createBox(Vector3(HIT, HIT * 0.6f, HIT))),
-                PhysicsMaterialResource(),
+                PhysicsMaterialResource()
             )
         )
         enabled = true
@@ -54,7 +54,7 @@ class InputHandle(
         components.set(
             CollisionComponent(
                 listOf(ShapeResource.createBox(Vector3(HIT, (max - min) + HIT, HIT))),
-                PhysicsMaterialResource(),
+                PhysicsMaterialResource()
             )
         )
         enabled = true

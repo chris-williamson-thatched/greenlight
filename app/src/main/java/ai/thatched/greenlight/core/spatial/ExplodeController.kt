@@ -34,8 +34,14 @@ class ExplodeController(private val spread: Float = 0.45f) {
         // big flat part (a plinth) drags the bounds centre to the floor and every other part then
         // moves along the same "up" vector, so nothing separates from its neighbour.
         val centres = Array(ps.size) { i -> ps[i].getVisualBounds(model, true, false).center }
-        var mx = 0f; var my = 0f; var mz = 0f
-        for (c in centres) { mx += c.x; my += c.y; mz += c.z }
+        var mx = 0f
+        var my = 0f
+        var mz = 0f
+        for (c in centres) {
+            mx += c.x
+            my += c.y
+            mz += c.z
+        }
         val n = maxOf(ps.size, 1).toFloat()
         val centre = Vector3(mx / n, my / n, mz / n)
         // "On the centre" is relative to how far the parts spread, not to the model box: a large
@@ -44,7 +50,10 @@ class ExplodeController(private val spread: Float = 0.45f) {
         for (c in centres) far = maxOf(far, Vector3.distance(c, centre))
         val tiny = maxOf(0.05f * far, 1e-4f)
         val log = ArrayList<String>()
-        val ts = Array(ps.size) { i -> ps[i].components.get(TransformComponent::class.java) ?: TransformComponent().also { ps[i].components.set(it) } }
+        val ts =
+            Array(
+                ps.size
+            ) { i -> ps[i].components.get(TransformComponent::class.java) ?: TransformComponent().also { ps[i].components.set(it) } }
         val d = FloatArray(ps.size * 3)
         val tab = Array(ps.size) { i ->
             val part = ps[i]
@@ -53,28 +62,42 @@ class ExplodeController(private val spread: Float = 0.45f) {
             val c = centres[i]
             val a = parent.convertPositionFrom(c, model)
             val b = parent.convertPositionFrom(centre, model)
-            var dx = a.x - b.x; var dy = a.y - b.y; var dz = a.z - b.z
+            var dx = a.x - b.x
+            var dy = a.y - b.y
+            var dz = a.z - b.z
             var len = sqrt(dx * dx + dy * dy + dz * dz)
             // Model-space length decides "on the centre" (parent space may be scaled).
             val lenModel = Vector3.distance(c, centre)
             if (lenModel < tiny || len < 1e-6f) {
                 // Part sits on (or within 5% of the widest spread of) the centre: fan it out by index so it still separates.
                 val ang = (i * 2.399963f)
-                dx = kotlin.math.cos(ang); dy = 0.5f; dz = kotlin.math.sin(ang)
+                dx = kotlin.math.cos(ang)
+                dy = 0.5f
+                dz = kotlin.math.sin(ang)
                 len = sqrt(dx * dx + dy * dy + dz * dz)
             }
             // Distance scales with how far the part sits from the centre (floor 25%), so stacked
             // parts that share a direction still pull apart from each other.
             val mag = maxOf(lenModel / maxOf(far, 1e-4f), MIN_MAG)
-            dx = dx / len * mag; dy = dy / len * mag; dz = dz / len * mag
-            d[i * 3] = dx; d[i * 3 + 1] = dy; d[i * 3 + 2] = dz
-            log += "part=${part.getName()} centre=%.3f,%.3f,%.3f dir=%.3f,%.3f,%.3f fan=${lenModel < tiny} mag=%.2f".format(c.x, c.y, c.z, dx / mag, dy / mag, dz / mag, mag)
+            dx = dx / len * mag
+            dy = dy / len * mag
+            dz = dz / len * mag
+            d[i * 3] = dx
+            d[i * 3 + 1] = dy
+            d[i * 3 + 2] = dz
+            log += "part=${part.getName()} centre=%.3f,%.3f,%.3f dir=%.3f,%.3f,%.3f fan=${lenModel < tiny} mag=%.2f"
+                .format(c.x, c.y, c.z, dx / mag, dy / mag, dz / mag, mag)
             Array(STEPS + 1) { s ->
                 val k = spread * s / STEPS
                 Vector3(base.x + dx * k, base.y + dy * k, base.z + dz * k)
             }
         }
-        parts = ps; transforms = ts; table = tab; dirs = d; writtenStep = 0; factor = 0f
+        parts = ps
+        transforms = ts
+        table = tab
+        dirs = d
+        writtenStep = 0
+        factor = 0f
         attachLog = log
     }
 
@@ -116,8 +139,11 @@ class ExplodeController(private val spread: Float = 0.45f) {
 
     private fun collect(e: Entity, out: MutableList<Entity>) {
         for (child in e.getChildren()) {
-            if (child.components.get(ModelComponent::class.java) != null) out += child
-            else collect(child, out)
+            if (child.components.get(ModelComponent::class.java) != null) {
+                out += child
+            } else {
+                collect(child, out)
+            }
         }
     }
 

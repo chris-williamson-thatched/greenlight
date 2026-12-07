@@ -5,7 +5,6 @@ import com.pico.spatial.core.ecs.PortalComponent
 import com.pico.spatial.core.ecs.portal.PortalPlane
 import com.pico.spatial.core.math.Vector3
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 /**
  * Moves the portal's custom clipping plane. y is portal-relative metres.
@@ -50,8 +49,7 @@ class PortalSectionController(private val portal: Entity) {
         return true
     }
 
-    private fun portal(): PortalComponent =
-        component ?: portal.components.get(PortalComponent::class.java)!!.also { component = it }
+    private fun portal(): PortalComponent = component ?: portal.components.get(PortalComponent::class.java)!!.also { component = it }
 
     companion object {
         const val MIN_Y = SectionMath.MIN_Y
