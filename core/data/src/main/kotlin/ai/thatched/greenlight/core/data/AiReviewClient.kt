@@ -19,6 +19,9 @@ import java.net.URL
  * Blocking; call off the main thread.
  */
 class AiReviewClient(private val endpoint: String, private val cache: OfflineReviewCache) {
+    /** Why the last online try fell back to the cache, for the debug log. */
+    var lastError: String? = null; private set
+
     @Serializable private data class Meta(
         val generator: String?, val copyright: String?, val licence: String?,
         val triangleCount: Long, val meshCount: Int, val nodeCount: Int
@@ -48,10 +51,10 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
                 val reply = json.decodeFromString<Reply>(text)
                 cache.put(sha, text)
                 return reply.toModel("online")
-            } catch (_: IOException) {
-                // fall through to the cache
-            } catch (_: IllegalArgumentException) {
-                // bad reply; fall through to the cache
+            } catch (e: IOException) {
+                lastError = e.toString() // fall through to the cache
+            } catch (e: IllegalArgumentException) {
+                lastError = e.toString() // bad reply; fall through to the cache
             }
         }
         val cached = cache.get(sha) ?: return null

@@ -127,7 +127,8 @@ object M4Session {
                     }
                 }
                 val cm = review?.measurements.orEmpty().map { it.label to it.centimetres }
-                AiReviewClient(reviewEndpoint, OfflineReviewCache(File(c.filesDir, "ai-review"))).review(name, bytes, cm, offline)
+                val client = AiReviewClient(reviewEndpoint, OfflineReviewCache(File(c.filesDir, "ai-review")))
+                client.review(name, bytes, cm, offline).also { client.lastError?.let { Log.w(TAG, "AI_REVIEW_FALLBACK why=$it") } }
             }
         }.onFailure { Log.w(TAG, "AI_REVIEW_FAIL why=${it.message}") }.getOrNull()
         val r = review
