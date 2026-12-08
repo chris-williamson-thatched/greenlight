@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
@@ -423,7 +425,7 @@ fun HomeStage() {
                     // Grab bar: drag moves the window (1 dp of drag = 1 mm).
                     Box(
                         Modifier.fillMaxWidth().height(26.dp).background(Color(BrandTokens.Dark.surface))
-                            .onGloballyPositioned { c -> if (debug) Log.i(TAG, "GRAB_BOUNDS l=%.1f t=%.1f r=%.1f b=%.1f".format(0f, 0f, c.size.width.toFloat(), c.size.height.toFloat())) }
+                            .onGloballyPositioned { c -> if (debug) { val o = c.positionInRoot(); Log.i(TAG, "SLIDER_BOUNDS name=grab l=%.1f t=%.1f r=%.1f b=%.1f".format(o.x, o.y, o.x + c.size.width, o.y + c.size.height)) } }
                             .pointerInput(Unit) {
                                 // Applied once on release: moving mid-drag shifts the bar under the pointer and feeds back.
                                 var acc = androidx.compose.ui.geometry.Offset.Zero
@@ -454,10 +456,12 @@ fun HomeStage() {
                         debugLog = if (debug) { line -> Log.i(TAG, line) } else null,
                         extra = { b -> M4Session.Rows(b, debug) }
                     )
-                   }
-                    // Resize corner: drag grows or shrinks the window.
+                    // Resize corner: drag grows or shrinks the window. Sits right under the card, not at the
+                    // bottom of the attachment, so it never floats apart from the window.
+                    Box(Modifier.fillMaxWidth()) {
                     Box(
-                        Modifier.align(androidx.compose.ui.Alignment.BottomEnd).size(30.dp).background(Color(BrandTokens.Dark.line))
+                        Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(end = 8.dp).size(30.dp).background(Color(BrandTokens.Dark.line))
+                            .onGloballyPositioned { c -> if (debug) { val o = c.positionInRoot(); Log.i(TAG, "SLIDER_BOUNDS name=corner l=%.1f t=%.1f r=%.1f b=%.1f".format(o.x, o.y, o.x + c.size.width, o.y + c.size.height)) } }
                             .pointerInput(Unit) {
                                 var acc = androidx.compose.ui.geometry.Offset.Zero
                                 detectDragGestures(
@@ -469,6 +473,8 @@ fun HomeStage() {
                                 ) { ch, d -> ch.consume(); acc += d }
                             }
                     )
+                    }
+                   }
                   }
                 }
                 AttachmentPanel(GALLERY_ID, galleryPanel, AttachmentPanelComponent.Alignment.CENTER) {
