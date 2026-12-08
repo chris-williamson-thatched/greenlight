@@ -4,6 +4,8 @@ export interface Env {
   GITHUB_API: string;
   GITHUB_REPO: string;
   GITHUB_TOKEN?: string;
+  ANTHROPIC_API: string;
+  ANTHROPIC_API_KEY?: string;
 }
 
 const Body = z.object({

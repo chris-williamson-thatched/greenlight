@@ -2,3 +2,6 @@
 # Alternative: wrangler dev --var GITHUB_API:http://127.0.0.1:8789
 GITHUB_TOKEN=fake-local-token
 GITHUB_API=http://127.0.0.1:8789
+# Recorded-response stub (tools/anthropic-stub.py); a real key goes here only from the vault
+ANTHROPIC_API=http://127.0.0.1:8791
+ANTHROPIC_API_KEY=stub-not-a-real-key
