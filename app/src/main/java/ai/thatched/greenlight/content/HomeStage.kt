@@ -243,7 +243,7 @@ fun HomeStage() {
     }
     fun resizePanel(w: Float, h: Float) {
         panelW = w.coerceIn(300f, 640f)
-        panelH = h.coerceIn(380f, 560f)
+        panelH = h.coerceIn(380f, 640f)
         applyPanelTransform()
     }
     if (debug) {
@@ -919,6 +919,6 @@ private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float
 
 private object PanelLayout {
     var w = 420f
-    var h = 430f
+    var h = 600f
     var pos = PANEL_POS
 }
