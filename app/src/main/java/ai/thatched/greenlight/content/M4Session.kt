@@ -1,5 +1,9 @@
 package ai.thatched.greenlight.content
 
+import ai.thatched.greenlight.core.data.AiReviewClient
+import ai.thatched.greenlight.core.data.GlbMetadataParser
+import ai.thatched.greenlight.core.data.OfflineReviewCache
+import ai.thatched.greenlight.core.data.Sha256
 import ai.thatched.greenlight.core.data.VoiceNoteRecorder
 import ai.thatched.greenlight.core.designsystem.BrandTokens
 import ai.thatched.greenlight.core.model.AssetInfo
@@ -10,6 +14,7 @@ import ai.thatched.greenlight.core.model.Review
 import ai.thatched.greenlight.core.model.ReviewNote
 import ai.thatched.greenlight.core.model.ReviewStatus
 import ai.thatched.greenlight.core.spatial.GazeAndRayHighlighter
+import ai.thatched.greenlight.feature.review.AiReviewCards
 import ai.thatched.greenlight.feature.review.StampConfirmBanner
 import ai.thatched.greenlight.feature.review.StampGestureRecognizer
 import android.content.BroadcastReceiver
@@ -22,6 +27,7 @@ import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
@@ -41,6 +47,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 const val ACTION_DEBUG_NOTE = "ai.thatched.greenlight.DEBUG_NOTE"
+const val ACTION_DEBUG_AI_REVIEW = "ai.thatched.greenlight.DEBUG_AI_REVIEW"
+const val ACTION_DEBUG_AI_KEEP = "ai.thatched.greenlight.DEBUG_AI_KEEP"
 private const val PIN = 0.012f
 
 /** M4 review session: one Review per opened asset, notes pinned to the last tapped part + point, stamp, export. */
@@ -56,6 +64,9 @@ object M4Session {
     var exportCount by mutableIntStateOf(0)
     var exportStatus by mutableStateOf("")
     var endpoint = "http://10.0.2.2:8787/v1/github/issues"
+    var reviewEndpoint = "http://10.0.2.2:8797/review"
+    var aiTick by mutableIntStateOf(0)
+    var aiPart by mutableStateOf<String?>(null)
 
     /** [model] lets an untapped note pin at the model origin (perf run: T13 with a pin in view). */
     fun begin(asset: AssetInfo, model: Entity? = null) {
@@ -102,8 +113,42 @@ object M4Session {
         note(text, NoteSource.Voice, keep)
     }
 
+    /** Debug: asks the review Worker about files/<file> (or the cache when offline); findings arrive proposed. */
+    private suspend fun aiReview(c: Context, file: String, offline: Boolean, select: (String) -> Unit) {
+        val t0 = SystemClock.uptimeMillis()
+        val f = File(c.getExternalFilesDir(null), file)
+        val name = f.nameWithoutExtension
+        val ai = runCatching {
+            withContext(Dispatchers.IO) {
+                val bytes = f.readBytes()
+                if (review?.asset?.name != name) {
+                    withContext(Dispatchers.Main) {
+                        begin(AssetInfo(name, f.path, bytes.size.toLong(), Sha256.of(bytes), GlbMetadataParser.parse(bytes)), null)
+                    }
+                }
+                val cm = review?.measurements.orEmpty().map { it.label to it.centimetres }
+                AiReviewClient(reviewEndpoint, OfflineReviewCache(File(c.filesDir, "ai-review"))).review(name, bytes, cm, offline)
+            }
+        }.onFailure { Log.w(TAG, "AI_REVIEW_FAIL why=${it.message}") }.getOrNull()
+        val r = review
+        if (ai != null && r != null) {
+            r.setAi(ai)
+            aiPart = ai.findings.firstOrNull()?.part
+            aiPart?.let(select)
+            aiTick++
+        }
+        Log.i(TAG, "AI_REVIEW_DONE source=${ai?.source ?: "none"} ms=${SystemClock.uptimeMillis() - t0} " +
+            "count=${ai?.findings?.size ?: 0} scale=${ai?.scale?.isNotBlank() == true} licence=${ai?.licence?.isNotBlank() == true}")
+    }
+
+    private fun keepAi(i: Int) {
+        val ok = review?.keepAi(i) == true
+        aiTick++
+        Log.i(TAG, "AI_KEEP index=$i ok=$ok kept=${review?.aiFindings?.count { it.state == ai.thatched.greenlight.core.model.AiFindingState.Kept } ?: 0}")
+    }
+
     @Composable
-    fun Rows(bounds: (String) -> Modifier, debug: Boolean) {
+    fun Rows(bounds: (String) -> Modifier, debug: Boolean, select: (String) -> Unit = {}) {
         val scope = rememberCoroutineScope()
         val ctx = LocalContext.current
         DisposableEffect(Unit) {
@@ -122,9 +167,32 @@ object M4Session {
                     }
                 }
             }
+            val aiReceiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context, i: Intent) {
+                    i.getStringExtra("review_endpoint")?.let { reviewEndpoint = it }
+                    if (i.action == ACTION_DEBUG_AI_KEEP) { keepAi(i.getIntExtra("index", -1)); return }
+                    val file = i.getStringExtra("file") ?: return
+                    scope.launch { aiReview(c, file, i.getBooleanExtra("offline", false), select) }
+                }
+            }
             val f = IntentFilter(ACTION_DEBUG_NOTE)
-            if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, f)
-            onDispose { ctx.unregisterReceiver(receiver) }
+            val fa = IntentFilter(ACTION_DEBUG_AI_REVIEW).apply { addAction(ACTION_DEBUG_AI_KEEP) }
+            if (Build.VERSION.SDK_INT >= 33) {
+                ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)
+                ctx.registerReceiver(aiReceiver, fa, Context.RECEIVER_EXPORTED)
+            } else { ctx.registerReceiver(receiver, f); ctx.registerReceiver(aiReceiver, fa) }
+            onDispose { ctx.unregisterReceiver(receiver); ctx.unregisterReceiver(aiReceiver) }
+        }
+        val tick = aiTick
+        review?.ai?.let { ai ->
+            key(tick) {
+                AiReviewCards(
+                    ai, aiPart,
+                    onSelect = { i -> ai.findings.getOrNull(i)?.part?.let { aiPart = it; select(it) } },
+                    onKeep = ::keepAi,
+                    keepModifier = { i -> bounds("keep$i") }
+                )
+            }
         }
         StampConfirmBanner(
             armed = armed,

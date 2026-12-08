@@ -1,5 +1,8 @@
 package ai.thatched.greenlight.feature.report
 
+import ai.thatched.greenlight.core.model.AiFinding
+import ai.thatched.greenlight.core.model.AiFindingState
+import ai.thatched.greenlight.core.model.AiReview
 import ai.thatched.greenlight.core.model.AssetInfo
 import ai.thatched.greenlight.core.model.GlbMetadata
 import ai.thatched.greenlight.core.model.Measurement
@@ -9,6 +12,7 @@ import ai.thatched.greenlight.core.model.Review
 import ai.thatched.greenlight.core.model.ReviewNote
 import ai.thatched.greenlight.core.model.Verdict
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,6 +36,22 @@ class BuildIssueMarkdownTest {
             "Licence: CC-BY 4.0 (SheenChair, sha256 0123456789ab)"
         ).forEach { assertTrue(it, d.body.contains(it)) }
         assertEquals(listOf("review", "needs-work"), d.labels)
+    }
+
+    @Test fun onlyKeptAiFindingsExport() {
+        val r = Review(asset)
+        // Caller-supplied Kept is ignored: setAi always starts findings Proposed.
+        r.setAi(AiReview(listOf(
+            AiFinding("Hinge_Left", "invented hinge", "high", partKnown = false, state = AiFindingState.Kept),
+            AiFinding("leg.left", "leg pokes through", "medium", partKnown = true)
+        ), "plausible", "CC-BY 4.0", "online"))
+        assertFalse(BuildIssueMarkdown.build(r).body.contains("Hinge_Left"))
+        assertFalse(r.keepAi(5))
+        assertTrue(r.keepAi(1))
+        val body = BuildIssueMarkdown.build(r).body
+        assertTrue(body.contains("- [AI-generated, kept] **leg.left** (medium): leg pokes through"))
+        assertFalse(body.contains("Hinge_Left"))
+        assertFalse(body.contains("invented hinge"))
     }
 
     @Test fun emptyReviewSaysSo() {

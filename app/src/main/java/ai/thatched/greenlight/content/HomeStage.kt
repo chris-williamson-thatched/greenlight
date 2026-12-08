@@ -471,7 +471,11 @@ fun HomeStage() {
                         measureLabel = measureLabel,
                         selectedLabel = selectedLabel,
                         debugLog = if (debug) { line -> Log.i(TAG, line) } else null,
-                        extra = { b -> M4Session.Rows(b, debug) }
+                        extra = { b ->
+                            M4Session.Rows(b, debug) { n ->
+                                (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let { stage.highlighter.select(it) }
+                            }
+                        }
                     )
                     // Resize corner: drag grows or shrinks the window. Sits right under the card, not at the
                     // bottom of the attachment, so it never floats apart from the window.

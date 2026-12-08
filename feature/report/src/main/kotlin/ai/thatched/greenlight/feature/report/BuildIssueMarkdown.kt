@@ -1,5 +1,6 @@
 package ai.thatched.greenlight.feature.report
 
+import ai.thatched.greenlight.core.model.AiFindingState
 import ai.thatched.greenlight.core.model.NoteSource
 import ai.thatched.greenlight.core.model.Review
 import ai.thatched.greenlight.core.model.ReviewStatus
@@ -30,6 +31,15 @@ object BuildIssueMarkdown {
             if (kept.isEmpty()) appendLine("None.")
             kept.forEachIndexed { i, n ->
                 appendLine("${i + 1}. **${n.nodeId}** at ${n.point} (model space, m): ${n.text}")
+            }
+            appendLine()
+            // Only findings a human kept; proposed ones never leave the headset.
+            val aiKept = review.aiFindings.filter { it.state == AiFindingState.Kept }
+            appendLine("## AI findings (kept by reviewer)")
+            appendLine()
+            if (aiKept.isEmpty()) appendLine("None.")
+            aiKept.forEach { f ->
+                appendLine("- [AI-generated, kept] **${f.part}** (${f.severity}): ${f.issue}")
             }
             appendLine()
             appendLine("## Measurements")
