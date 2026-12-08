@@ -69,6 +69,18 @@ class AiReviewClientTest {
         assertEquals(listOf(0.2, 1.4, 0.2), boxes[1].max)
     }
 
+    @Test
+    fun unnamedMeshNodesStillSendBounds() {
+        // Khronos Box.glb shape: unnamed root with a z-up matrix, unnamed mesh child. Without a fallback no bounds were sent.
+        val json = """{"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"children":[1],"matrix":[1,0,0,0,0,0,-1,0,0,1,0,0,0,0,0,1]},""" +
+            """{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],""" +
+            """"accessors":[{"min":[-0.5,-0.5,-0.5],"max":[0.5,0.5,0.5]}]}"""
+        val boxes = AiReviewClient.partBounds(glb(json), "Box")
+        assertEquals(listOf("Box"), boxes.map { it.part })
+        assertEquals(listOf(-0.5, -0.5, -0.5), boxes[0].min)
+        assertEquals(listOf(0.5, 0.5, 0.5), boxes[0].max)
+    }
+
     private fun glb(json: String): ByteArray {
         val body = json.toByteArray()
         val buf = ByteBuffer.allocate(20 + body.size).order(ByteOrder.LITTLE_ENDIAN)

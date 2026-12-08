@@ -42,12 +42,13 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
         val sha = Sha256.of(glb)
         if (!offline) {
             val m = GlbMetadataParser.parse(glb)
+            val bounds = runCatching { partBounds(glb, name) }.getOrDefault(emptyList())
             val req = Request(
                 name, sha,
                 Meta(m.generator, m.copyright, m.licence, m.triangleCount, m.meshCount, m.nodeCount),
-                partNames(glb).ifEmpty { listOf(name) },
+                (partNames(glb) + bounds.map { it.part }).distinct().ifEmpty { listOf(name) },
                 measurementsCm.map { Measure(it.first, it.second / 100.0) },
-                runCatching { partBounds(glb) }.getOrDefault(emptyList())
+                bounds
             )
             try {
                 val text = post(json.encodeToString(req))
@@ -93,8 +94,10 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
         /**
          * World-space axis-aligned box (metres, 1 mm rounding) of every named node with a mesh, from the POSITION
          * accessor min/max through the node transforms. Lets the model see clashes it cannot see from names alone.
+         * An unnamed mesh node counts as its nearest named ancestor, else [fallback] (the asset name), so assets with
+         * unnamed nodes (Khronos Box.glb) still send bounds; boxes that share a part name are merged.
          */
-        fun partBounds(glb: ByteArray): List<Box> {
+        fun partBounds(glb: ByteArray, fallback: String? = null): List<Box> {
             val root = Json.parseToJsonElement(GlbMetadataParser.jsonChunk(glb)).jsonObject
             val nodes = root["nodes"]?.jsonArray ?: return emptyList()
             val meshes = root["meshes"]?.jsonArray
@@ -119,12 +122,12 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
                 val c = i / 4; val r = i % 4
                 (0..3).sumOf { k -> a[k * 4 + r] * b[c * 4 + k] }
             }
-            val out = mutableListOf<Box>()
-            fun walk(i: Int, parent: DoubleArray, depth: Int) {
+            val out = LinkedHashMap<String, Box>()
+            fun walk(i: Int, parent: DoubleArray, depth: Int, owner: String?) {
                 if (depth > 64) return
                 val n = nodes[i].jsonObject
                 val m = mul(parent, local(n))
-                val name = n["name"]?.jsonPrimitive?.content
+                val name = n["name"]?.jsonPrimitive?.content ?: owner
                 val mesh = n["mesh"]?.jsonPrimitive?.content?.toInt()
                 if (name != null && mesh != null && meshes != null && acc != null) {
                     val lo = DoubleArray(3) { Double.MAX_VALUE }; val hi = DoubleArray(3) { -Double.MAX_VALUE }
@@ -141,15 +144,20 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
                         }
                     }
                     fun mm(d: Double) = Math.round(d * 1000) / 1000.0
-                    if (lo[0] <= hi[0]) out += Box(name, lo.map(::mm), hi.map(::mm))
+                    if (lo[0] <= hi[0]) {
+                        val old = out[name]
+                        val a = lo.mapIndexed { k, v -> mm(minOf(v, old?.min?.get(k) ?: v)) }
+                        val b = hi.mapIndexed { k, v -> mm(maxOf(v, old?.max?.get(k) ?: v)) }
+                        out[name] = Box(name, a, b)
+                    }
                 }
-                n["children"]?.jsonArray?.forEach { walk(it.jsonPrimitive.content.toInt(), m, depth + 1) }
+                n["children"]?.jsonArray?.forEach { walk(it.jsonPrimitive.content.toInt(), m, depth + 1, name) }
             }
             val scene = root["scenes"]?.jsonArray?.getOrNull(root["scene"]?.jsonPrimitive?.content?.toInt() ?: 0)?.jsonObject
             val id = DoubleArray(16) { if (it % 5 == 0) 1.0 else 0.0 }
             val roots = scene?.get("nodes")?.jsonArray?.map { it.jsonPrimitive.content.toInt() } ?: nodes.indices.toList()
-            roots.forEach { walk(it, id, 0) }
-            return out
+            roots.forEach { walk(it, id, 0, fallback) }
+            return out.values.toList()
         }
     }
 }
