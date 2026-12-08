@@ -184,17 +184,6 @@ object M4Session {
             } else { ctx.registerReceiver(receiver, f); ctx.registerReceiver(aiReceiver, fa) }
             onDispose { ctx.unregisterReceiver(receiver); ctx.unregisterReceiver(aiReceiver) }
         }
-        val tick = aiTick
-        review?.ai?.let { ai ->
-            key(tick) {
-                AiReviewCards(
-                    ai, aiPart,
-                    onSelect = { i -> ai.findings.getOrNull(i)?.part?.let { aiPart = it; select(it) } },
-                    onKeep = ::keepAi,
-                    keepModifier = { i -> bounds("keep$i") }
-                )
-            }
-        }
         StampConfirmBanner(
             armed = armed,
             stampedLabel = stamped,
@@ -225,5 +214,17 @@ object M4Session {
                 Log.i(TAG, "EXPORT_DONE ok=$ok n=${todo.size}")
             }
         }, buttonModifier = bounds("export"))
+        // AI cards go last: placed above Stamp and Export they pushed those off the panel.
+        val tick = aiTick
+        review?.ai?.let { ai ->
+            key(tick) {
+                AiReviewCards(
+                    ai, aiPart,
+                    onSelect = { i -> ai.findings.getOrNull(i)?.part?.let { aiPart = it; select(it) } },
+                    onKeep = ::keepAi,
+                    keepModifier = { i -> bounds("keep$i") }
+                )
+            }
+        }
     }
 }

@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -46,10 +47,10 @@ fun DefectCardItem(
 ) {
     val kept = finding.state == AiFindingState.Kept
     Row(
-        Modifier.padding(top = 6.dp).width(560.dp)
+        Modifier.padding(top = 4.dp).width(560.dp)
             .background(Color(if (selected) Brand.surface else Brand.bg), RoundedCornerShape(12.dp))
             .pointerInput(finding) { detectTapGestures { onSelect() } }
-            .padding(horizontal = 12.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -60,7 +61,7 @@ fun DefectCardItem(
                     style = TextStyle(Color(if (selected) Brand.accent else Brand.ink), 15.sp)
                 )
             }
-            BasicText(finding.issue, Modifier.padding(top = 4.dp), style = TextStyle(Color(Brand.muted), 13.sp))
+            BasicText(finding.issue, Modifier.padding(top = 2.dp), style = TextStyle(Color(Brand.muted), 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Box(
             Modifier.padding(start = 10.dp).then(keepModifier)
