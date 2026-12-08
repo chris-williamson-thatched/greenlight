@@ -31,6 +31,8 @@ REPLIES = {
         "licence": "CC-BY 4.0 (from asset copyright)",
     },
 }
+# T13 perf runs push their fixture as model.glb; give it 3 cards so the AI list is open during the trace.
+REPLIES["model"] = REPLIES["FilterBottle"]
 EMPTY = {"defects": [], "scale": "Unknown: no measurements given.", "licence": "none found"}
 
 
