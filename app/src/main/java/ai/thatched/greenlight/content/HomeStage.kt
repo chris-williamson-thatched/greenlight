@@ -219,13 +219,23 @@ fun HomeStage() {
     val conf = LocalConfiguration.current
     val dpPx = density.density
     val panel = panelSize(panelW.dp, panelH.dp)
+    // The attachment texture is sized once at setup, so a resize scales the whole window uniformly.
+    fun applyPanelTransform() {
+        panelEntityRef?.components?.set(TransformComponent().apply {
+            // Grow right and down from the top-left corner so a bigger window never covers the gallery.
+            val g = panelW / 420f - 1f
+            setPosition(Vector3(panelPos.x + g * 0.21f, panelPos.y - g * 0.16f, panelPos.z))
+            setScaleVector(Vector3(panelW / 420f))
+        })
+    }
     fun movePanel(dxM: Float, dyM: Float) {
         panelPos = Vector3(panelPos.x + dxM, panelPos.y + dyM, panelPos.z)
-        panelEntityRef?.components?.set(TransformComponent().apply { setPosition(panelPos) })
+        applyPanelTransform()
     }
     fun resizePanel(w: Float, h: Float) {
         panelW = w.coerceIn(300f, 640f)
         panelH = h.coerceIn(380f, 560f)
+        applyPanelTransform()
     }
     if (debug) {
         LaunchedEffect(conf.screenWidthDp, conf.screenHeightDp, conf.orientation, panelW, panelH, panelPos, rootPx) {
