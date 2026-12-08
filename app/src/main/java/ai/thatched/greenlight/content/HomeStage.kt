@@ -151,6 +151,8 @@ private class Stage {
     val highlighter = GazeAndRayHighlighter()
     /** Model scale set by open(): 1 for the pushed model, fitted to [fit] for gallery models. */
     var scale = 1f
+    /** z openAndPlace gave the model (pushed back behind the portal when needed); the proof view keeps it. */
+    var placeZ = MODEL_POS.z
     var fit = 0f
     /** Opens a bundled gallery model by asset id (set once the SpatialView content exists). */
     var openBundled: (suspend (String) -> Boolean)? = null
@@ -293,14 +295,11 @@ fun HomeStage() {
     }
 
     /**
-     * Proof view (debug only): the open model placed from the viewer head pose (never fixed world
-     * coordinates), along a ray a little below and right of the view centre, scaled to ~40% of the frame
-     * height and tilted toward the camera. Hidden part selected (BRAND accent), section at [frac] or off.
-     * Before returning it projects the model box to the screen and logs INSPECT_FRAME; if the box leaves
-     * the frame or overlaps a panel it moves the model (never the panels) and logs again.
+     * Proof view (debug only): the open model stays at its normal spot, grows in place and tips toward the
+     * camera. Hidden part selected (BRAND accent), section at [frac] of the model height or off.
      */
-    fun inspect(section: Boolean, frac: Float) {
-        scope.launch { stage.inspectFromHead(section, frac, ::applyPlane) { stage.section?.clear(); sectionOn = false } }
+    fun inspect(section: Boolean, frac: Float, grow: Float, pitch: Float) {
+        scope.launch { stage.inspectInPlace(section, frac, grow, pitch, ::applyPlane) { stage.section?.clear(); sectionOn = false } }
     }
 
     DisposableEffect(Unit) {
@@ -312,7 +311,7 @@ fun HomeStage() {
                     if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
                     return
                 }
-                if (i.action == ACTION_DEBUG_INSPECT) return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC))
+                if (i.action == ACTION_DEBUG_INSPECT) return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH))
                 if (i.action != ACTION_DEBUG_OPEN) return reset()
                 val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
                 val m = BUNDLED.firstOrNull { it.id.removeSuffix(".glb").equals(name, ignoreCase = true) }
@@ -590,7 +589,7 @@ fun HomeStage() {
                 wb?.let { (lo, hi) ->
                     val over = hi.z - (PORTAL_POS.z - PORTAL_CLEAR)
                     if (over > 0f) {
-                        model.components.set(modelTransform(MODEL_POS.z - over, stage.scale))
+                        model.components.set(modelTransform(MODEL_POS.z - over, stage.scale)); stage.placeZ = MODEL_POS.z - over
                         wb = Vector3(lo.x, lo.y, lo.z - over) to Vector3(hi.x, hi.y, hi.z - over)
                         Log.i(TAG, "model pushed back %.3f m behind the portal".format(over))
                     }
@@ -611,7 +610,7 @@ fun HomeStage() {
 
             fun root(model: Entity) {
                 model.setName("model")
-                model.components.set(modelTransform(MODEL_POS.z, stage.scale))
+                model.components.set(modelTransform(MODEL_POS.z, stage.scale)); stage.placeZ = MODEL_POS.z
                 model.enabled = true
             }
 
@@ -821,70 +820,38 @@ private fun windowCorners(c: Vector3, w: Float, h: Float) =
 private fun overlaps(a: FloatArray, b: FloatArray) = a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3]
 private fun FloatArray.fmt() = "%.0f,%.0f,%.0f,%.0f".format(this[0], this[1], this[2], this[3])
 
-/** The [Stage] pieces the head-pose proof view needs, outside the composable. */
-private suspend fun Stage.inspectFromHead(section: Boolean, frac: Float, applyPlane: (Float, String) -> Unit, clearPlane: () -> Unit) {
+/**
+ * The proof view, done in place: the model keeps the spot openAndPlace gave it (the only placement that renders
+ * reliably on the emulator; moving it put it off-frame in rounds 4-5). It only grows about its own origin and
+ * tips toward the camera. The section plane goes through the model's own point at [frac] of its height.
+ */
+private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Float, pitch: Float, applyPlane: (Float, String) -> Unit, clearPlane: () -> Unit) {
     val model = model ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-model"); return }
     val world = world ?: return
-    val (head, rot) = headPose() ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-head-pose"); return }
-    val inv = rot.conjugate()
-    val fwd = rot.rotateVector(Vector3(0f, 0f, -1f))
-    val right = rot.rotateVector(Vector3(1f, 0f, 0f))
-    val up = rot.rotateVector(Vector3(0f, 1f, 0f))
-    Log.i(TAG, "INSPECT_HEAD pos=%.3f,%.3f,%.3f fwd=%.3f,%.3f,%.3f".format(head.x, head.y, head.z, fwd.x, fwd.y, fwd.z))
-    // Panels as the viewer sees them (1 dp = 1 mm on a window; the control panel grows from its top-left).
-    val ps = PanelLayout.w / 420f
-    val g = ps - 1f
-    // Calibrated from the round-5 screenshot: the panel shows ~0.31 m tall, centre ~5 cm above its pose.
-    val panelBox = screenBox(windowCorners(Vector3(PanelLayout.pos.x + g * 0.21f, PanelLayout.pos.y + 0.05f - g * 0.155f, PanelLayout.pos.z),
-        0.42f * ps, 0.31f * ps), head, inv)
-    val galleryBox = screenBox(windowCorners(GALLERY_POS, 0.26f, 0.40f), head, inv)
-    var a = INSPECT_RIGHT
-    var b = INSPECT_DOWN
-    var fit = false
-    var lo = Vector3(); var hi = Vector3(); var s = scale; var t = INSPECT_DIST; var span = INSPECT_SPAN
-    for (attempt in 1..6) {
-        // Ray through the target screen point; the model centre slides along it.
-        val d = Vector3(fwd.x + right.x * a - up.x * b, fwd.y + right.y * a - up.y * b, fwd.z + right.z * a - up.z * b)
-        val n = kotlin.math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
-        t = INSPECT_DIST
-        repeat(4) {
-            val c = Vector3(head.x + d.x / n * t, head.y + d.y / n * t, head.z + d.z / n * t)
-            fun place(sc: Float) = model.components.set(TransformComponent().apply {
-                setPosition(c); setScaleVector(Vector3(sc)); setEulerAngles(EulerAngles(INSPECT_PITCH, INSPECT_YAW, 0f))
-            })
-            place(s)
-            val (l0, h0) = modelBounds(model, world) ?: return Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds").let { }
-            // Height for ~40% of the frame at this distance.
-            s *= (span * FRAME_H / INSPECT_FOCAL * t) / (h0.y - l0.y)
-            place(s)
-            modelBounds(model, world)!!.let { lo = it.first; hi = it.second }
-            // Keep the nearest point behind the portal window (it clips anything in front): move further along the ray.
-            val over = hi.z - (PORTAL_POS.z - PORTAL_CLEAR)
-            if (over <= 0.002f) return@repeat
-            t += over / (-d.z / n) + 0.005f
-        }
-        val box = screenBox(boxCorners(lo, hi), head, inv)
-        val inFrame = box != null && box[0] >= 0f && box[1] >= 0f && box[2] <= FRAME_W && box[3] <= FRAME_H
-        val hitPanel = box != null && panelBox != null && overlaps(box, panelBox)
-        val hitGallery = box != null && galleryBox != null && overlaps(box, galleryBox)
-        fit = inFrame && !hitPanel && !hitGallery
-        Log.i(TAG, "INSPECT_FRAME try=$attempt box=${box?.fmt()} span=%.2f frame=%.0fx%.0f panel=${panelBox?.fmt()} gallery=${galleryBox?.fmt()} inFrame=$inFrame hitPanel=$hitPanel hitGallery=$hitGallery fits=$fit ray=%.3f,%.3f dist=%.3f".format(
-            box?.let { (it[3] - it[1]) / FRAME_H } ?: Float.NaN, FRAME_W, FRAME_H, a, b, t))
-        if (fit || box == null) break
-        // Move the model, not the panels.
-        // Squeezed between a panel and the frame edge: shrink instead of moving back and forth.
-        if ((hitPanel || box[1] < 0f) && box[3] > FRAME_H) { span *= 0.85f; continue }
-        if (hitPanel || box[1] < 0f) b += 0.03f
-        if (hitGallery || box[0] < 0f) a += 0.03f
-        if (box[3] > FRAME_H) b -= 0.03f
-        if (box[2] > FRAME_W) a -= 0.03f
+    val s = scale * grow
+    model.components.set(TransformComponent().apply {
+        setPosition(Vector3(MODEL_POS.x, MODEL_POS.y, placeZ)); setScaleVector(Vector3(s)); setEulerAngles(EulerAngles(pitch, 30f, 0f))
+    })
+    // Retake 1: bounds read in the same frame lagged the new transform (plane landed near the base). Let it apply.
+    delay(400)
+    val (lo, hi) = modelBounds(model, world) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
+    val (ml, mh) = modelBounds(model, model)!!
+    val wy = world.convertPositionFrom(Vector3((ml.x + mh.x) / 2, ml.y + frac * (mh.y - ml.y), (ml.z + mh.z) / 2), model).y
+    var bracketY = Float.NaN
+    for (k in 0 until highlighter.partCount) if (highlighter.label(k).contains("Bracket", true)) {
+        highlighter.select(k)
+        modelBounds(highlighter.part(k), world)?.let { (a, b) -> bracketY = (a.y + b.y) / 2 }
     }
-    for (k in 0 until highlighter.partCount) if (highlighter.label(k).contains("Bracket", true)) highlighter.select(k)
-    val wy = lo.y + frac * (hi.y - lo.y)
-    val y = wy - PORTAL_POS.y
+    headPose()?.let { (head, rot) ->
+        val box = screenBox(boxCorners(lo, hi), head, rot.conjugate())
+        Log.i(TAG, "INSPECT_FRAME box=${box?.fmt()} span=%.2f".format(box?.let { (it[3] - it[1]) / FRAME_H } ?: Float.NaN))
+    }
+    // Retake 2: the section-on call read different bounds than the section-off one; reuse the first stable height.
+    if (!section || inspectPlane.isNaN()) inspectPlane = wy - PORTAL_POS.y
+    val y = inspectPlane
     if (section) applyPlane(y, "inspect") else clearPlane()
-    Log.i(TAG, "INSPECT_DONE ok=true fits=$fit section=$section frac=%.2f worldY=%.4f (%.4f..%.4f) plane=%.4f readback=%.4f scale=%.5f dist=%.3f".format(
-        frac, wy, lo.y, hi.y, y, this.section?.readbackY() ?: Float.NaN, s, t))
+    Log.i(TAG, "INSPECT_DONE ok=true section=$section frac=%.2f worldY=%.4f bracketY=%.4f box=%.3f,%.3f,%.3f..%.3f,%.3f,%.3f plane=%.4f readback=%.4f scale=%.5f grow=%.2f pitch=%.0f z=%.3f".format(
+        frac, wy, bracketY, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, y, this.section?.readbackY() ?: Float.NaN, s, grow, pitch, placeZ))
 }
 
 private fun readExtra(ctx: android.content.Context, name: String): String? =
@@ -894,20 +861,15 @@ private const val BOX_MARGIN = 0.15f
 /** Gap (m) kept between the model's nearest point and the portal window. */
 private const val PORTAL_CLEAR = 0.03f
 
-// DEBUG_INSPECT view: model centre near the viewer, height in metres, tilt toward the camera (degrees).
-// Target ray from the head pose: tangents right/down of the view centre (the empty lower-middle area).
-private const val INSPECT_RIGHT = 0.14f
-private const val INSPECT_DOWN = 0.50f
-/** Start distance (m) along the ray; the portal clip may push the model further along the same ray. */
-private const val INSPECT_DIST = 0.9f
-/** Model height as a fraction of the frame height. */
-private const val INSPECT_SPAN = 0.32f
+// DEBUG_INSPECT view: growth about the model's own origin and tilt toward the camera (degrees); override with --ef grow/pitch.
+/** Plane height measured by the section-off call, reused by the section-on call. */
+private var inspectPlane = Float.NaN
+private const val INSPECT_GROW = 2.2f
+private const val INSPECT_PITCH = 40f
 /** Emulator frame (px) and focal length (px) for the INSPECT_FRAME projection. */
 private const val FRAME_W = 2160f
 private const val FRAME_H = 2158f
 private const val INSPECT_FOCAL = 1625f
-private const val INSPECT_PITCH = 30f
-private const val INSPECT_YAW = 30f
 private const val INSPECT_FRAC = 0.5f
 
 /** Stage-space min/max of every part's de-quantized vertex bounds (8 corners each), or null. */
