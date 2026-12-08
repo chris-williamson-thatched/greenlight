@@ -213,9 +213,10 @@ fun HomeStage() {
     var selectedLabel by remember { mutableStateOf("") }
     var openId by remember { mutableStateOf<String?>(null) }
     // Control window: moved by its grab bar, resized by its corner (the OS stage has no window chrome).
-    var panelW by remember { mutableFloatStateOf(420f) }
-    var panelH by remember { mutableFloatStateOf(430f) }
-    var panelPos by remember { mutableStateOf(PANEL_POS) }
+    // Kept for the process: coming back from another app recreates the activity, and the window keeps its place.
+    var panelW by remember { mutableFloatStateOf(PanelLayout.w) }
+    var panelH by remember { mutableFloatStateOf(PanelLayout.h) }
+    var panelPos by remember { mutableStateOf(PanelLayout.pos) }
     var panelEntityRef by remember { mutableStateOf<Entity?>(null) }
     var rootPx by remember { mutableStateOf("0x0") }
     val conf = LocalConfiguration.current
@@ -223,6 +224,7 @@ fun HomeStage() {
     val panel = panelSize(panelW.dp, panelH.dp)
     // The attachment texture is sized once at setup, so a resize scales the whole window uniformly.
     fun applyPanelTransform() {
+        PanelLayout.w = panelW; PanelLayout.h = panelH; PanelLayout.pos = panelPos
         panelEntityRef?.components?.set(TransformComponent().apply {
             // Grow right and down from the top-left corner so a bigger window never covers the gallery.
             val g = panelW / 420f - 1f
@@ -534,10 +536,10 @@ fun HomeStage() {
             content.addEntity(stage.explodeHandle.entity)
             content.addEntity(stage.explodeHandle.rail)
             attachments.entity(PANEL_ID)?.let { panelEntity ->
-                panelEntity.components.set(TransformComponent().apply { setPosition(panelPos) })
                 panelEntityRef = panelEntity
+                applyPanelTransform()
                 content.addEntity(panelEntity)
-                Log.i(TAG, "control panel attached at $PANEL_POS")
+                Log.i(TAG, "control panel attached at $panelPos size=${panelW}x${panelH}dp")
             } ?: Log.w(TAG, "control panel entity missing")
             attachments.entity(GALLERY_ID)?.let { galleryEntity ->
                 galleryEntity.components.set(
@@ -817,4 +819,10 @@ private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float
     val h = 2f * (pts.maxOf { kotlin.math.abs(it.y - cy) } + BOX_MARGIN)
     val d = 2f * (pts.maxOf { kotlin.math.abs(it.z - cz) } + BOX_MARGIN)
     return Triple(w, h, d)
+}
+
+private object PanelLayout {
+    var w = 420f
+    var h = 430f
+    var pos = PANEL_POS
 }
