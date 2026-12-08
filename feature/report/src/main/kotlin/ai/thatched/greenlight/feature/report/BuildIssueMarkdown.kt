@@ -39,7 +39,8 @@ object BuildIssueMarkdown {
             appendLine()
             if (aiKept.isEmpty()) appendLine("None.")
             aiKept.forEach { f ->
-                appendLine("- [AI-generated, kept] **${f.part}** (${f.severity}): ${f.issue}")
+                appendLine("- [AI-generated, kept] **${aiText(f.part, 80)}** (${aiText(f.severity, 16)})" +
+                    (if (f.partKnown) "" else " (part not in model)") + ": ${aiText(f.issue, 400)}")
             }
             appendLine()
             appendLine("## Measurements")
@@ -63,4 +64,8 @@ object BuildIssueMarkdown {
         val labels = listOf("review", if (verdict == "Greenlit") "greenlit" else "needs-work")
         return IssueDraft(title, body, labels)
     }
+
+    /** Model text is untrusted: one line, capped, markdown and mention characters escaped. */
+    private fun aiText(s: String, max: Int): String =
+        s.replace(Regex("\\s+"), " ").trim().take(max).replace(Regex("[\\\\`*_\\[\\]()#!<>|@~]")) { "\\" + it.value }
 }
