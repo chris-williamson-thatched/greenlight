@@ -3,6 +3,8 @@ package ai.thatched.greenlight.feature.gallery
 import ai.thatched.greenlight.core.designsystem.BrandTokens
 import ai.thatched.greenlight.core.model.LoadState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -51,6 +53,7 @@ fun AssetGalleryWindow(
         modifier
             .width(260.dp)
             .background(Panel, RoundedCornerShape(20.dp))
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {

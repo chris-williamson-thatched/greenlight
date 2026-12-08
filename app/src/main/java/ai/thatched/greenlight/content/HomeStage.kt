@@ -129,6 +129,7 @@ const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
 /** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_OPEN --es name FilterBottle` opens a bundled asset, logs OPEN_DONE. */
 const val ACTION_DEBUG_OPEN = "ai.thatched.greenlight.DEBUG_OPEN"
 const val ACTION_DEBUG_PANEL = "ai.thatched.greenlight.DEBUG_PANEL"
+const val ACTION_DEBUG_INSPECT = "ai.thatched.greenlight.DEBUG_INSPECT"
 
 /** Everything the input handlers and the frame loop share. All objects are made once. */
 private class Stage {
@@ -247,7 +248,8 @@ fun HomeStage() {
                 panelPos.x, panelPos.y, panelPos.z, panelW, panelH, rootPx, conf.screenWidthDp, conf.screenHeightDp))
         }
     }
-    val galleryPanel = panelSize(260.dp, 330.dp)
+    // Four model rows plus header, status and progress need ~380 dp; the column also scrolls if the panel is shrunk.
+    val galleryPanel = panelSize(260.dp, 400.dp)
     // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
     // fixed scene (portal, handles, panels) and, once loaded, the model's de-quantized bounds, plus margin.
     var box by remember { mutableStateOf(stageBox(null)) }
@@ -288,6 +290,33 @@ fun HomeStage() {
         scope.launch { Log.i(TAG, "RESET_DONE reload=${stage.reload?.invoke()}") }
     }
 
+    /**
+     * Proof view (debug only): the open model near the viewer, scaled up and tilted toward the camera,
+     * hidden part selected (BRAND accent), section at [frac] of model height or off. Same view either way.
+     */
+    fun inspect(section: Boolean, frac: Float) {
+        val model = stage.model ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-model"); return }
+        val world = stage.world ?: return
+        fun place(s: Float, z: Float) = model.components.set(TransformComponent().apply {
+            setPosition(Vector3(INSPECT_POS.x, INSPECT_POS.y, z)); setScaleVector(Vector3(s)); setEulerAngles(EulerAngles(INSPECT_PITCH, INSPECT_YAW, 0f))
+        })
+        // Scale from the measured world height so repeated calls land on the same view.
+        place(stage.scale, INSPECT_POS.z)
+        val (lo0, hi0) = modelBounds(model, world) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
+        val s = stage.scale * INSPECT_HEIGHT / (hi0.y - lo0.y)
+        place(s, INSPECT_POS.z)
+        // Keep the nearest point behind the portal window (the portal clips anything in front of it).
+        var (lo, hi) = modelBounds(model, world)!!
+        val over = hi.z - (PORTAL_POS.z - PORTAL_CLEAR)
+        if (over > 0f) { place(s, INSPECT_POS.z - over); modelBounds(model, world)!!.let { lo = it.first; hi = it.second } }
+        for (k in 0 until stage.highlighter.partCount) if (stage.highlighter.label(k).contains("Bracket", true)) stage.highlighter.select(k)
+        val wy = lo.y + frac * (hi.y - lo.y)
+        val y = wy - PORTAL_POS.y
+        if (section) applyPlane(y, "inspect") else { stage.section?.clear(); sectionOn = false }
+        Log.i(TAG, "INSPECT_DONE ok=true section=$section frac=%.2f worldY=%.4f (%.4f..%.4f) plane=%.4f readback=%.4f scale=%.5f z=%.3f".format(
+            frac, wy, lo.y, hi.y, y, stage.section?.readbackY() ?: Float.NaN, s, (lo.z + hi.z) / 2))
+    }
+
     DisposableEffect(Unit) {
         if (!debug) return@DisposableEffect onDispose { }
         val receiver = object : BroadcastReceiver() {
@@ -297,6 +326,7 @@ fun HomeStage() {
                     if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
                     return
                 }
+                if (i.action == ACTION_DEBUG_INSPECT) return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC))
                 if (i.action != ACTION_DEBUG_OPEN) return reset()
                 val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
                 val m = BUNDLED.firstOrNull { it.id.removeSuffix(".glb").equals(name, ignoreCase = true) }
@@ -308,7 +338,7 @@ fun HomeStage() {
                 scope.launch { Log.i(TAG, "OPEN_DONE name=${m.id.removeSuffix(".glb")} ok=${stage.openBundled?.invoke(m.id)}") }
             }
         }
-        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN); addAction(ACTION_DEBUG_PANEL) }
+        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN); addAction(ACTION_DEBUG_PANEL); addAction(ACTION_DEBUG_INSPECT) }
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, filter)
         onDispose { ctx.unregisterReceiver(receiver) }
     }
@@ -779,6 +809,13 @@ private fun readExtra(ctx: android.content.Context, name: String): String? =
 private const val BOX_MARGIN = 0.15f
 /** Gap (m) kept between the model's nearest point and the portal window. */
 private const val PORTAL_CLEAR = 0.03f
+
+// DEBUG_INSPECT view: model centre near the viewer, height in metres, tilt toward the camera (degrees).
+private val INSPECT_POS = Vector3(0f, 1.05f, -1.0f)
+private const val INSPECT_HEIGHT = 0.3f
+private const val INSPECT_PITCH = 25f
+private const val INSPECT_YAW = 30f
+private const val INSPECT_FRAC = 0.5f
 
 /** Stage-space min/max of every part's de-quantized vertex bounds (8 corners each), or null. */
 private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
