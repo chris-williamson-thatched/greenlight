@@ -15,6 +15,11 @@ const Body = z.object({
   }),
   parts: z.array(z.string().min(1).max(200)).min(1).max(500),
   measurements: z.array(z.object({ label: z.string().max(200), metres: z.number() })).max(50).default([]),
+  // World-space axis-aligned box per part, metres.
+  bounds: z
+    .array(z.object({ part: z.string().min(1).max(200), min: z.array(z.number()).length(3), max: z.array(z.number()).length(3) }))
+    .max(500)
+    .default([]),
   // Optional PNG render, base64, no data: prefix.
   render: z.string().max(4_000_000).optional(),
 });
@@ -59,7 +64,9 @@ const REPLY_SCHEMA = {
 
 const SYSTEM =
   "You review 3D assets (glTF) for a VR design review. Report only defects you can tie to a named part " +
-  "from the given part list, using the measurements and metadata given. Never invent parts. " +
+  "from the given part list, using the measurements, part bounds and metadata given. Never invent parts. " +
+  "Bounds are world-space axis-aligned boxes in metres (y up). Separate solid parts whose boxes overlap may clash; " +
+  "a part fully inside a hollow outer shell is normal. " +
   "If nothing is wrong, return an empty defects list. Keep each issue to one sentence.";
 
 const json = (data: unknown, status: number): Response =>
@@ -82,6 +89,7 @@ export async function handleReview(req: Request, env: Env): Promise<Response> {
     metadata: b.metadata,
     parts: b.parts,
     measurements: b.measurements,
+    bounds: b.bounds,
   });
   const content: unknown[] = [];
   if (b.render) content.push({ type: "image", source: { type: "base64", media_type: "image/png", data: b.render } });
@@ -109,7 +117,12 @@ export async function handleReview(req: Request, env: Env): Promise<Response> {
   }
   if (!up.ok) return json({ error: "upstream", status: up.status }, 502);
 
-  const msg = (await up.json()) as { stop_reason?: string; content?: { type: string; text?: string }[] };
+  const msg = (await up.json()) as {
+    model?: string;
+    stop_reason?: string;
+    usage?: { input_tokens?: number; output_tokens?: number };
+    content?: { type: string; text?: string }[];
+  };
   if (msg.stop_reason === "refusal") return json({ error: "refused" }, 502);
   const text = msg.content?.find((c) => c.type === "text")?.text;
   let out: unknown;
@@ -118,6 +131,8 @@ export async function handleReview(req: Request, env: Env): Promise<Response> {
   } catch {
     return json({ error: "model reply not JSON" }, 502);
   }
+  // One log line per review (model id, tokens, reply; no headers) so live runs leave evidence.
+  console.log("REVIEW_REPLY " + JSON.stringify({ asset: b.asset, model: msg.model, usage: msg.usage, reply: out }));
   const reply = Reply.safeParse(out);
   if (!reply.success) return json({ error: "model reply invalid", issues: reply.error.issues }, 502);
 
@@ -125,7 +140,7 @@ export async function handleReview(req: Request, env: Env): Promise<Response> {
   const known = new Set(b.parts);
   return json(
     {
-      model: "claude-opus-5-5",
+      model: msg.model ?? "claude-opus-5-5",
       aiGenerated: true,
       defects: reply.data.defects.map((d) => ({ ...d, partKnown: known.has(d.part) })),
       scale: reply.data.scale,

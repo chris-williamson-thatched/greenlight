@@ -57,6 +57,18 @@ class AiReviewClientTest {
         }
     }
 
+    /** Boxes go through the parent's translation and the child's scale, in metres. */
+    @Test
+    fun partBoundsFollowNodeTransforms() {
+        val json = """{"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"name":"Body","mesh":0,"translation":[0,1,0],"children":[1]},""" +
+            """{"name":"Pin","mesh":0,"scale":[2,2,2]}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],""" +
+            """"accessors":[{"min":[-0.1,0,-0.1],"max":[0.1,0.2,0.1]}]}"""
+        val boxes = AiReviewClient.partBounds(glb(json))
+        assertEquals(listOf("Body", "Pin"), boxes.map { it.part })
+        assertEquals(listOf(-0.1, 1.0, -0.1), boxes[0].min)
+        assertEquals(listOf(0.2, 1.4, 0.2), boxes[1].max)
+    }
+
     private fun glb(json: String): ByteArray {
         val body = json.toByteArray()
         val buf = ByteBuffer.allocate(20 + body.size).order(ByteOrder.LITTLE_ENDIAN)

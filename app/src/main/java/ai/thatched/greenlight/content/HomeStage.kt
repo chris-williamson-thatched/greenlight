@@ -104,6 +104,8 @@ private fun modelTransform(z: Float, s: Float) = TransformComponent().apply {
     setEulerAngles(EulerAngles(0f, 30f, 0f))
 }
 private val PANEL_POS = Vector3(0f, 1.85f, -0.75f)
+// Control window height at setup (dp; 1 dp = 1 mm at scale 1). The attachment texture keeps this size.
+private const val PANEL_H0 = 600f
 private const val PANEL_ID = "review.controls"
 // Upper left, clear of the model (owner-M2: it covered it). The emulator view is ~0.7 m wide here, so 1.0-1.5 m spacing would put it off screen.
 private val GALLERY_POS = Vector3(-0.29f, 1.8f, -0.7f)
@@ -233,7 +235,9 @@ fun HomeStage() {
         panelEntityRef?.components?.set(TransformComponent().apply {
             // Grow right and down from the top-left corner so a bigger window never covers the gallery.
             val g = panelW / 420f - 1f
-            setPosition(Vector3(panelPos.x + g * 0.21f, panelPos.y - g * 0.16f, panelPos.z))
+            // Keep the top edge (grab bar) where a 430 dp window had it: the taller window grows down, not up.
+            val drop = (PANEL_H0 - 430f) / 2000f * (panelW / 420f)
+            setPosition(Vector3(panelPos.x + g * 0.21f, panelPos.y - g * 0.16f - drop, panelPos.z))
             setScaleVector(Vector3(panelW / 420f))
         })
     }
@@ -919,6 +923,6 @@ private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float
 
 private object PanelLayout {
     var w = 420f
-    var h = 600f
+    var h = PANEL_H0
     var pos = PANEL_POS
 }
