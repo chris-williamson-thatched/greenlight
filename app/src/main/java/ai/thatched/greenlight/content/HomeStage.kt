@@ -33,6 +33,17 @@ import kotlinx.coroutines.delay
 import org.koin.core.context.GlobalContext
 import android.util.Log
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
@@ -44,7 +55,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -116,6 +126,7 @@ const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
 
 /** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_OPEN --es name FilterBottle` opens a bundled asset, logs OPEN_DONE. */
 const val ACTION_DEBUG_OPEN = "ai.thatched.greenlight.DEBUG_OPEN"
+const val ACTION_DEBUG_PANEL = "ai.thatched.greenlight.DEBUG_PANEL"
 
 /** Everything the input handlers and the frame loop share. All objects are made once. */
 private class Stage {
@@ -199,7 +210,29 @@ fun HomeStage() {
     var measureLabel by remember { mutableStateOf("Click two points to measure") }
     var selectedLabel by remember { mutableStateOf("") }
     var openId by remember { mutableStateOf<String?>(null) }
-    val panel = panelSize(420.dp, 400.dp)
+    // Control window: moved by its grab bar, resized by its corner (the OS stage has no window chrome).
+    var panelW by remember { mutableFloatStateOf(420f) }
+    var panelH by remember { mutableFloatStateOf(430f) }
+    var panelPos by remember { mutableStateOf(PANEL_POS) }
+    var panelEntityRef by remember { mutableStateOf<Entity?>(null) }
+    var rootPx by remember { mutableStateOf("0x0") }
+    val conf = LocalConfiguration.current
+    val dpPx = density.density
+    val panel = panelSize(panelW.dp, panelH.dp)
+    fun movePanel(dxM: Float, dyM: Float) {
+        panelPos = Vector3(panelPos.x + dxM, panelPos.y + dyM, panelPos.z)
+        panelEntityRef?.components?.set(TransformComponent().apply { setPosition(panelPos) })
+    }
+    fun resizePanel(w: Float, h: Float) {
+        panelW = w.coerceIn(300f, 640f)
+        panelH = h.coerceIn(380f, 560f)
+    }
+    if (debug) {
+        LaunchedEffect(conf.screenWidthDp, conf.screenHeightDp, conf.orientation, panelW, panelH, panelPos, rootPx) {
+            Log.i(TAG, "WINDOW_BOUNDS panel pos=%.3f,%.3f,%.3f size=%.0fx%.0fdp root=%spx cfg=%dx%ddp".format(
+                panelPos.x, panelPos.y, panelPos.z, panelW, panelH, rootPx, conf.screenWidthDp, conf.screenHeightDp))
+        }
+    }
     val galleryPanel = panelSize(260.dp, 330.dp)
     // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
     // fixed scene (portal, handles, panels) and, once loaded, the model's de-quantized bounds, plus margin.
@@ -245,6 +278,11 @@ fun HomeStage() {
         if (!debug) return@DisposableEffect onDispose { }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
+                if (i.action == ACTION_DEBUG_PANEL) {
+                    movePanel(i.getFloatExtra("dx", 0f), i.getFloatExtra("dy", 0f))
+                    if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
+                    return
+                }
                 if (i.action != ACTION_DEBUG_OPEN) return reset()
                 val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
                 val m = BUNDLED.firstOrNull { it.id.removeSuffix(".glb").equals(name, ignoreCase = true) }
@@ -256,7 +294,7 @@ fun HomeStage() {
                 scope.launch { Log.i(TAG, "OPEN_DONE name=${m.id.removeSuffix(".glb")} ok=${stage.openBundled?.invoke(m.id)}") }
             }
         }
-        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN) }
+        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN); addAction(ACTION_DEBUG_PANEL) }
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, filter)
         onDispose { ctx.unregisterReceiver(receiver) }
     }
@@ -273,7 +311,7 @@ fun HomeStage() {
         SpatialView(
             modifier =
             Modifier.requiredSize(converter.lengthToDp(box.first, LengthUnit.Meters), converter.lengthToDp(box.second, LengthUnit.Meters))
-                .onSizeChanged { Log.i(TAG, "stage view laid out ${it.width}x${it.height} px") }
+                .onSizeChanged { rootPx = "${it.width}x${it.height}"; Log.i(TAG, "stage view laid out ${it.width}x${it.height} px") }
                 .pointerInput(Unit) {
                     // SDK 6.3.4 order (observed): onDragStart(start, v), onDragEnd(v), onDragCancel(v), onDrag(v);
                     // v.dragAmount is the per-event delta in px, so it is accumulated.
@@ -370,6 +408,25 @@ fun HomeStage() {
                 },
             attachments = {
                 AttachmentPanel(PANEL_ID, panel, AttachmentPanelComponent.Alignment.CENTER) {
+                  Box(Modifier.fillMaxSize()) {
+                   Column(Modifier.fillMaxSize()) {
+                    // Grab bar: drag moves the window (1 dp of drag = 1 mm).
+                    Box(
+                        Modifier.fillMaxWidth().height(26.dp).background(Color(BrandTokens.Dark.surface))
+                            .onGloballyPositioned { c -> if (debug) Log.i(TAG, "GRAB_BOUNDS l=%.1f t=%.1f r=%.1f b=%.1f".format(0f, 0f, c.size.width.toFloat(), c.size.height.toFloat())) }
+                            .pointerInput(Unit) {
+                                // Applied once on release: moving mid-drag shifts the bar under the pointer and feeds back.
+                                var acc = androidx.compose.ui.geometry.Offset.Zero
+                                detectDragGestures(
+                                    onDragStart = { acc = androidx.compose.ui.geometry.Offset.Zero },
+                                    onDragEnd = {
+                                        movePanel(acc.x / dpPx / 1000f, -acc.y / dpPx / 1000f)
+                                        Log.i(TAG, "WINDOW_MOVE_END drag=%.0f,%.0fpx pos=$panelPos".format(acc.x, acc.y))
+                                    }
+                                ) { ch, d -> ch.consume(); acc += d }
+                            },
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) { Box(Modifier.size(64.dp, 5.dp).background(Color(BrandTokens.Dark.muted))) }
                     ReviewControlWindow(
                         planeFraction = (planeY - PLANE_MIN) / (PLANE_MAX - PLANE_MIN),
                         onPlaneFraction = { f -> applyPlane(PLANE_MIN + f * (PLANE_MAX - PLANE_MIN), "slider") },
@@ -387,6 +444,22 @@ fun HomeStage() {
                         debugLog = if (debug) { line -> Log.i(TAG, line) } else null,
                         extra = { b -> M4Session.Rows(b, debug) }
                     )
+                   }
+                    // Resize corner: drag grows or shrinks the window.
+                    Box(
+                        Modifier.align(androidx.compose.ui.Alignment.BottomEnd).size(30.dp).background(Color(BrandTokens.Dark.line))
+                            .pointerInput(Unit) {
+                                var acc = androidx.compose.ui.geometry.Offset.Zero
+                                detectDragGestures(
+                                    onDragStart = { acc = androidx.compose.ui.geometry.Offset.Zero },
+                                    onDragEnd = {
+                                        resizePanel(panelW + acc.x / dpPx, panelH + acc.y / dpPx)
+                                        Log.i(TAG, "WINDOW_RESIZE_END drag=%.0f,%.0fpx size=${panelW}x$panelH".format(acc.x, acc.y))
+                                    }
+                                ) { ch, d -> ch.consume(); acc += d }
+                            }
+                    )
+                  }
                 }
                 AttachmentPanel(GALLERY_ID, galleryPanel, AttachmentPanelComponent.Alignment.CENTER) {
                     AssetGalleryWindow(
@@ -445,7 +518,8 @@ fun HomeStage() {
             content.addEntity(stage.explodeHandle.entity)
             content.addEntity(stage.explodeHandle.rail)
             attachments.entity(PANEL_ID)?.let { panelEntity ->
-                panelEntity.components.set(TransformComponent().apply { setPosition(PANEL_POS) })
+                panelEntity.components.set(TransformComponent().apply { setPosition(panelPos) })
+                panelEntityRef = panelEntity
                 content.addEntity(panelEntity)
                 Log.i(TAG, "control panel attached at $PANEL_POS")
             } ?: Log.w(TAG, "control panel entity missing")
