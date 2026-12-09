@@ -34,6 +34,10 @@ class GazeAndRayHighlighter {
     private val arrays = ArrayList<ModelComponent.MaterialArray>()
     private val originals = ArrayList<Array<Material?>>()
     private val index = HashMap<Entity, Int>()
+    // Per-part tint (revision diff) painted under hover and select; null = the part's own materials.
+    private val tints = ArrayList<Material?>()
+    // Parts from [adopt] (removed-part ghosts) sit after this index.
+    private var ownCount = 0
 
     var hovered = -1
         private set
@@ -51,11 +55,12 @@ class GazeAndRayHighlighter {
         // The previous model is already destroyed here, so its materials are dropped, not restored.
         drop()
         collect(model, model)
+        ownCount = parts.size
     }
 
     private fun drop() {
-        parts.clear(); labels.clear(); arrays.clear(); originals.clear(); index.clear()
-        hovered = -1; selected = -1
+        parts.clear(); labels.clear(); arrays.clear(); originals.clear(); index.clear(); tints.clear()
+        hovered = -1; selected = -1; ownCount = 0
     }
 
     fun clear() {
@@ -100,6 +105,32 @@ class GazeAndRayHighlighter {
         return true
     }
 
+    /** Paints part [i] with [m] under hover and select (null = its own materials). */
+    fun tint(i: Int, m: Material?) {
+        tints[i] = m
+        paint(i)
+    }
+
+    fun clearTints() {
+        for (i in parts.indices) if (tints[i] != null) { tints[i] = null; paint(i) }
+    }
+
+    /** Adds [e] (a mesh node outside the model, e.g. a removed-part ghost) as a part labelled [label]. */
+    fun adopt(e: Entity, label: String) {
+        val mc = e.components.get(ModelComponent::class.java) ?: return
+        add(e, label, mc)
+    }
+
+    /** Forgets the [adopt]ed parts; their entities are destroyed by their owner. */
+    fun dropAdopted() {
+        if (hovered >= ownCount) hovered = -1
+        if (selected >= ownCount) selected = -1
+        while (parts.size > ownCount) {
+            val i = parts.size - 1
+            index.remove(parts[i]); parts.removeAt(i); labels.removeAt(i); arrays.removeAt(i); originals.removeAt(i); tints.removeAt(i)
+        }
+    }
+
     /** Frame path: brightness pulse of the select colour, 1.2 s period, ping-pong; no allocation. */
     fun pulse(frameTimeNanos: Long) {
         if (selected < 0) return
@@ -116,7 +147,7 @@ class GazeAndRayHighlighter {
         val swap = when (i) {
             selected -> selectMat
             hovered -> hoverMat
-            else -> null
+            else -> tints[i]
         }
         for (k in orig.indices) arr.set(k, swap ?: orig[k] ?: continue)
     }
@@ -133,16 +164,21 @@ class GazeAndRayHighlighter {
         for (child in e.getChildren()) {
             val mc = child.components.get(ModelComponent::class.java)
             if (mc != null) {
-                val arr = mc.materials
-                index[child] = parts.size
-                parts += child
-                labels += nameOf(child, model)
-                arrays += arr
-                originals += Array(arr.size) { k -> arr.get(k)?.also { m -> runCatching { m.toGlobal() } } }
+                add(child, nameOf(child, model), mc)
             } else {
                 collect(child, model)
             }
         }
+    }
+
+    private fun add(e: Entity, label: String, mc: ModelComponent) {
+        val arr = mc.materials
+        index[e] = parts.size
+        parts += e
+        labels += label
+        arrays += arr
+        originals += Array(arr.size) { k -> arr.get(k)?.also { m -> runCatching { m.toGlobal() } } }
+        tints += null
     }
 
     // Mesh nodes exported without a name take the closest named parent's name.

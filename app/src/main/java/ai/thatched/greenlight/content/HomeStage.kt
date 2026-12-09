@@ -18,6 +18,8 @@ import ai.thatched.greenlight.core.spatial.PortalSectionController
 import ai.thatched.greenlight.core.data.AssetStore
 import ai.thatched.greenlight.core.data.GlbLoaderRepository
 import ai.thatched.greenlight.core.model.AssetInfo
+import ai.thatched.greenlight.core.model.Revision
+import ai.thatched.greenlight.core.spatial.RevisionDiffOverlay
 import ai.thatched.greenlight.core.designsystem.BrandTokens
 import ai.thatched.greenlight.core.spatial.GazeAndRayHighlighter
 import ai.thatched.greenlight.core.spatial.StageRoot
@@ -121,7 +123,8 @@ private val BUNDLED = listOf(
     BundledModel("AntiqueCamera.glb", "Antique camera", "Maximillan Kamps / UX3D"),
     BundledModel("Lantern.glb", "Lantern", "sbtron / Microsoft"),
     BundledModel("SheenChair.glb", "Sheen chair", "Eric Chadwick / Wayfair"),
-    BundledModel("FilterBottle.glb", "Filter bottle", "Microsoft (base) / Thatched, CC0-1.0")
+    BundledModel("FilterBottle.glb", "Filter bottle", "Microsoft (base) / Thatched, CC0-1.0"),
+    BundledModel("diff-v2.glb", "Filter bottle rev 2", "Microsoft (base) / Thatched, CC0-1.0")
 )
 /** Largest extent (m) a gallery model is scaled down to. */
 private const val GALLERY_FIT = 0.8f
@@ -134,6 +137,8 @@ const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
 const val ACTION_DEBUG_OPEN = "ai.thatched.greenlight.DEBUG_OPEN"
 const val ACTION_DEBUG_PANEL = "ai.thatched.greenlight.DEBUG_PANEL"
 const val ACTION_DEBUG_INSPECT = "ai.thatched.greenlight.DEBUG_INSPECT"
+/** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_DIFF [--ez on false]` compares the open model with v1, logs DIFF_DONE. */
+const val ACTION_DEBUG_DIFF = "ai.thatched.greenlight.DEBUG_DIFF"
 
 /** Everything the input handlers and the frame loop share. All objects are made once. */
 private class Stage {
@@ -158,6 +163,9 @@ private class Stage {
     var fit = 0f
     /** Opens a bundled gallery model by asset id (set once the SpatialView content exists). */
     var openBundled: (suspend (String) -> Boolean)? = null
+    /** Loads the previous revision of the open model, or null when it has none. */
+    var loadPrevious: (suspend (String) -> Entity?)? = null
+    val diff = RevisionDiffOverlay(highlighter)
 
     /** Perf scenario (scenario.txt = "perf"): plane sweep + explode + preset measure, no logs, no allocation. */
     var scenario = false
@@ -225,6 +233,8 @@ fun HomeStage() {
         selectedLabel = n
     }
     var openId by remember { mutableStateOf<String?>(null) }
+    var compareOn by remember { mutableStateOf(false) }
+    var diffCounts by remember { mutableStateOf(Triple(0, 0, 0)) }
     // Control window: moved by its grab bar, resized by its corner (the OS stage has no window chrome).
     // Kept for the process: coming back from another app recreates the activity, and the window keeps its place.
     var panelW by remember { mutableFloatStateOf(PanelLayout.w) }
@@ -290,6 +300,8 @@ fun HomeStage() {
 
     /** Test start state: section plane removed, explode 0, measure cleared, model reopened. */
     fun reset() {
+        stage.diff.off()
+        compareOn = false
         stage.section?.clear()
         stage.sectionHandle.set(PLANE_MAX)
         planeY = PLANE_MAX
@@ -308,6 +320,26 @@ fun HomeStage() {
      * Proof view (debug only): the open model stays at its normal spot, grows in place and tips toward the
      * camera. Hidden part selected (BRAND highlight), section at [frac] of the model height or off.
      */
+    /** Compare v1 on/off: v2 parts tinted added/changed, removed v1 parts as ghosts; logs DIFF_DONE. */
+    fun compare(on: Boolean) {
+        if (!on) {
+            stage.diff.off(); compareOn = false
+            Log.i(TAG, "DIFF_OFF")
+            return
+        }
+        val id = openId
+        val model = stage.model
+        if (id == null || model == null) { Log.w(TAG, "DIFF_DONE ok=false why=no model open"); return }
+        scope.launch {
+            val old = stage.loadPrevious?.invoke(id)
+            if (old == null) { Log.w(TAG, "DIFF_DONE ok=false why=no previous revision of $id"); return@launch }
+            val raw = stage.loadPrevious?.invoke(RAW + id)
+            if (stage.model !== model || !stage.diff.compare(model, old, raw)) return@launch
+            compareOn = true
+            diffCounts = Triple(stage.diff.added, stage.diff.changed, stage.diff.removed)
+        }
+    }
+
     fun inspect(section: Boolean, frac: Float, grow: Float, pitch: Float) {
         scope.launch { stage.inspectInPlace(section, frac, grow, pitch, ::applyPlane) { stage.section?.clear(); sectionOn = false } }
     }
@@ -322,6 +354,7 @@ fun HomeStage() {
                     return
                 }
                 if (i.action == ACTION_DEBUG_INSPECT) return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH))
+                if (i.action == ACTION_DEBUG_DIFF) return compare(i.getBooleanExtra("on", true))
                 if (i.action != ACTION_DEBUG_OPEN) return reset()
                 val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
                 val m = BUNDLED.firstOrNull { it.id.removeSuffix(".glb").equals(name, ignoreCase = true) }
@@ -333,7 +366,7 @@ fun HomeStage() {
                 scope.launch { Log.i(TAG, "OPEN_DONE name=${m.id.removeSuffix(".glb")} ok=${stage.openBundled?.invoke(m.id)}") }
             }
         }
-        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN); addAction(ACTION_DEBUG_PANEL); addAction(ACTION_DEBUG_INSPECT) }
+        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN); addAction(ACTION_DEBUG_PANEL); addAction(ACTION_DEBUG_INSPECT); addAction(ACTION_DEBUG_DIFF) }
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, filter)
         onDispose { ctx.unregisterReceiver(receiver) }
     }
@@ -479,6 +512,10 @@ fun HomeStage() {
                         onExplode = { f -> applyExplode(f, "slider") },
                         measureLabel = measureLabel,
                         selectedLabel = selectedLabel,
+                        compareOn = compareOn,
+                        canCompare = openId?.let { Revision.previousOf(it) } != null,
+                        onCompare = { compare(!compareOn) },
+                        diffCounts = diffCounts,
                         debugLog = if (debug) { line -> Log.i(TAG, line) } else null,
                         extra = { b ->
                             M4Session.Rows(b, debug) { n ->
@@ -581,6 +618,9 @@ fun HomeStage() {
             } ?: Log.w(TAG, "gallery window entity missing")
 
             fun finishPlace(model: Entity) {
+                // The old model, and the v1 copy under it, is destroyed by now.
+                stage.diff.forget()
+                compareOn = false
                 stage.model = model
                 stage.highlighter.attach(model)
                 selectedLabel = ""
@@ -760,6 +800,20 @@ fun HomeStage() {
                 if (r == null) false else { placeParts(r.first, r.second, null); true }
             }
 
+            stage.loadPrevious = { id ->
+                // "raw:<file>" loads a fresh, unplaced copy of the open revision itself (the diff reads it).
+                (if (id.startsWith(RAW)) Revision.of(id.removePrefix(RAW)) else Revision.previousOf(id))?.let { prev ->
+                    val f = File(ctx.getExternalFilesDir(null), "gallery/${prev.file}")
+                    withContext(Dispatchers.IO) {
+                        if (!f.isFile) {
+                            f.parentFile?.mkdirs()
+                            ctx.assets.open("gallery/${prev.file}").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
+                        }
+                        runCatching { Entity.load("file://" + f.absolutePath) }.onFailure { Log.e(TAG, "v1 load failed: $it") }.getOrNull()
+                    }
+                }
+            }
+
             // Desk snap: on a scene plane at desk height the stage moves to it (handles and panels stay put).
             scope.launch {
                 val snap = StageRoot.resolve()
@@ -933,3 +987,6 @@ private object PanelLayout {
     var h = PANEL_H0
     var pos = PANEL_POS
 }
+
+/** Prefix for [HomeStage.loadPrevious]: load the named revision itself, not its previous one. */
+private const val RAW = "raw:"

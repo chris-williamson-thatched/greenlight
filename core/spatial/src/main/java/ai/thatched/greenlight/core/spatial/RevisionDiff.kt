@@ -79,6 +79,17 @@ class RevisionDiff(private val old: List<Node>, private val new: List<Node>, pri
         }
     }
 
+    /** Debug: which field made new part [k] count as changed, against its matched v1 part. */
+    fun why(k: Int): String {
+        val a = old[oldByPath[new[k].path] ?: return "added"]; val b = new[k]
+        return listOfNotNull(
+            "verts ${a.vertices}->${b.vertices}".takeIf { a.vertices != b.vertices },
+            "t ${a.t.toList()}->${b.t.toList()}".takeIf { far(a.t, b.t) }, "r".takeIf { rotFar(a.r, b.r) }, "s".takeIf { far(a.s, b.s) },
+            "min ${a.min.toList()}->${b.min.toList()}".takeIf { far(a.min, b.min) },
+            "max ${a.max.toList()}->${b.max.toList()}".takeIf { far(a.max, b.max) }
+        ).joinToString(";")
+    }
+
     private fun differs(a: Node, b: Node): Boolean =
         a.vertices != b.vertices || far(a.t, b.t) || rotFar(a.r, b.r) || far(a.s, b.s) || far(a.min, b.min) || far(a.max, b.max)
 
