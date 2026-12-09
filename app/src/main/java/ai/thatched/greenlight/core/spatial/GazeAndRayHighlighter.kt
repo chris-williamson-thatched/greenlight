@@ -144,7 +144,9 @@ class GazeAndRayHighlighter {
     private fun paint(i: Int) {
         val arr = arrays[i]
         val orig = originals[i]
-        val swap = when (i) {
+        // Ghosts (adopted, i >= ownCount) keep their no-depth-test tint: hover/select mats are depth-tested
+        // and would hide the ghost inside the shell it sits in.
+        val swap = if (i >= ownCount && tints[i] != null) tints[i] else when (i) {
             selected -> selectMat
             hovered -> hoverMat
             else -> tints[i]

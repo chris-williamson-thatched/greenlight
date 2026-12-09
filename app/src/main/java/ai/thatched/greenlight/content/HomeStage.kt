@@ -301,6 +301,9 @@ fun HomeStage() {
 
     /** Test start state: section plane removed, explode 0, measure cleared, model reopened. */
     fun reset() {
+        // A perf run's scenario.txt left on the device sweeps explode and hover forever (M6 round 4 root cause).
+        stage.scenario = false
+        File(ctx.getExternalFilesDir(null), "scenario.txt").delete()
         stage.diff.off()
         compareOn = false
         stage.section?.clear()
@@ -313,7 +316,7 @@ fun HomeStage() {
         selectedLabel = ""
         openId = null
         M4Session.clear()
-        Log.i(TAG, "RESET section=off explode=0 readback=${stage.section?.readbackY()}")
+        Log.i(TAG, "RESET section=off explode=0 scenario=off readback=${stage.section?.readbackY()}")
         scope.launch { Log.i(TAG, "RESET_DONE reload=${stage.reload?.invoke()}") }
     }
 
@@ -977,6 +980,7 @@ private const val FRAME_W = 2160f
 private const val FRAME_H = 2158f
 private const val INSPECT_FOCAL = 1625f
 private const val INSPECT_FRAC = 0.5f
+
 
 /** Stage-space min/max of every part's de-quantized vertex bounds (8 corners each), or null. */
 private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
