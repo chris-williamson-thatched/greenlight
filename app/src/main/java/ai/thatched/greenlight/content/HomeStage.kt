@@ -168,6 +168,7 @@ private class Stage {
 
     val work = object : FrameWorkTracker.Work {
         override fun systemUpdate(frameTimeNanos: Long) {
+            highlighter.pulse(frameTimeNanos)
             if (!scenario) return
             if (t0 == 0L) t0 = frameTimeNanos
             val t = ((frameTimeNanos - t0) % 4_000_000_000L) / 4e9f // 0..1 over 4 s
@@ -218,6 +219,11 @@ fun HomeStage() {
     var explode by remember { mutableFloatStateOf(0f) }
     var measureLabel by remember { mutableStateOf("Click two points to measure") }
     var selectedLabel by remember { mutableStateOf("") }
+    // Every select path (ray tap, finding card, debug view) goes through the highlighter, so the Part row follows it.
+    stage.highlighter.onSelect = { n ->
+        Log.i(TAG, "SELECT_DONE label=$n")
+        selectedLabel = n
+    }
     var openId by remember { mutableStateOf<String?>(null) }
     // Control window: moved by its grab bar, resized by its corner (the OS stage has no window chrome).
     // Kept for the process: coming back from another app recreates the activity, and the window keeps its place.
@@ -300,7 +306,7 @@ fun HomeStage() {
 
     /**
      * Proof view (debug only): the open model stays at its normal spot, grows in place and tips toward the
-     * camera. Hidden part selected (BRAND accent), section at [frac] of the model height or off.
+     * camera. Hidden part selected (BRAND highlight), section at [frac] of the model height or off.
      */
     fun inspect(section: Boolean, frac: Float, grow: Float, pitch: Float) {
         scope.launch { stage.inspectInPlace(section, frac, grow, pitch, ::applyPlane) { stage.section?.clear(); sectionOn = false } }
@@ -407,8 +413,7 @@ fun HomeStage() {
                         val part = stage.highlighter.partOf(node)
                         if (part >= 0) {
                             stage.highlighter.select(part)
-                            selectedLabel = stage.highlighter.label(part)
-                            Log.i(TAG, "SELECT part=$selectedLabel")
+                            Log.i(TAG, "SELECT part=${stage.highlighter.label(part)}")
                         }
                         M4Session.tapped(model, node, local)
                         val cm = m.click(node, local)
@@ -846,8 +851,10 @@ private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Fl
     val (ml, mh) = modelBounds(model, model)!!
     val wy = world.convertPositionFrom(Vector3((ml.x + mh.x) / 2, ml.y + frac * (mh.y - ml.y), (ml.z + mh.z) / 2), model).y
     var bracketY = Float.NaN
+    // A part already selected (a finding card's) stays selected; else the hidden bracket is.
+    val keep = highlighter.selected >= 0
     for (k in 0 until highlighter.partCount) if (highlighter.label(k).contains("Bracket", true)) {
-        highlighter.select(k)
+        if (!keep) highlighter.select(k)
         modelBounds(highlighter.part(k), world)?.let { (a, b) -> bracketY = (a.y + b.y) / 2 }
     }
     headPose()?.let { (head, rot) ->

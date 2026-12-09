@@ -12,13 +12,22 @@ import com.pico.spatial.core.math.Color4
  * glTF node name. Materials are swapped, never created, after [attach]: the hover and select
  * materials are built once per model from BRAND.lock tokens and each part's own materials are cached
  * once, so [hover] and [select] allocate nothing on the frame path.
+ *
+ * Select is the BRAND.lock highlight (lime), a colour no bundled asset uses, and it pulses gently
+ * ([pulse]) so it never reads as a part's own colour. Hover is the lock's ink (near white).
  */
 class GazeAndRayHighlighter {
     // Destroying an entity closes every material set on it, and the LOD-first low model shares its
     // materials with the full one; toGlobal() keeps these swap materials and the cached originals
     // alive across that destroy (else paint() hits a closed Material).
-    private val hoverMat: Material = newMat(BrandTokens.Dark.highlight)
-    private val selectMat: Material = newMat(BrandTokens.Dark.accent)
+    private val hoverMat: Material = newMat(BrandTokens.Dark.ink)
+    private val selectMat: UnlitMaterial = newMat(BrandTokens.Dark.highlight)
+    // Pulse steps: the highlight token at 100% down to 70% brightness, made once.
+    private val pulseSteps = Array(PULSE_STEPS) { k -> token(BrandTokens.Dark.highlight, 1f - 0.3f * k / (PULSE_STEPS - 1)) }
+    private var pulseStep = 0
+
+    /** Called with the part name on every [select] of a part, whichever path selected it (ray, card, debug). */
+    var onSelect: ((String) -> Unit)? = null
 
     private val parts = ArrayList<Entity>()
     private val labels = ArrayList<String>()
@@ -77,12 +86,28 @@ class GazeAndRayHighlighter {
 
     /** Selects part [i] (or clears with -1); returns true when it changed. */
     fun select(i: Int): Boolean {
-        if (i == selected) return false
+        if (i == selected) {
+            if (i >= 0) onSelect?.invoke(labels[i])
+            return false
+        }
         val old = selected
         selected = i
         if (old >= 0) paint(old)
-        if (i >= 0) paint(i)
+        if (i >= 0) {
+            paint(i)
+            onSelect?.invoke(labels[i])
+        }
         return true
+    }
+
+    /** Frame path: brightness pulse of the select colour, 1.2 s period, ping-pong; no allocation. */
+    fun pulse(frameTimeNanos: Long) {
+        if (selected < 0) return
+        val ph = ((frameTimeNanos / (PULSE_NANOS / (2 * PULSE_STEPS - 2))) % (2 * PULSE_STEPS - 2)).toInt()
+        val k = if (ph < PULSE_STEPS) ph else 2 * PULSE_STEPS - 2 - ph
+        if (k == pulseStep) return
+        pulseStep = k
+        runCatching { selectMat.setBaseColor(pulseSteps[k]) }
     }
 
     private fun paint(i: Int) {
@@ -132,9 +157,13 @@ class GazeAndRayHighlighter {
     }
 
     companion object {
-        private fun newMat(v: Long): Material = UnlitMaterial.create().apply { setBaseColor(token(v)); toGlobal() }
+        private const val PULSE_STEPS = 6
+        private const val PULSE_NANOS = 1_200_000_000L
 
-        fun token(v: Long): Color4 =
-            Color4(((v shr 16) and 0xFF) / 255f, ((v shr 8) and 0xFF) / 255f, (v and 0xFF) / 255f, 1f)
+        private fun newMat(v: Long): UnlitMaterial = UnlitMaterial.create().apply { setBaseColor(token(v)); toGlobal() }
+
+        /** A BRAND.lock token as a colour; [f] scales brightness (the select pulse), 1 = the token itself. */
+        fun token(v: Long, f: Float = 1f): Color4 =
+            Color4(f * ((v shr 16) and 0xFF) / 255f, f * ((v shr 8) and 0xFF) / 255f, f * (v and 0xFF) / 255f, 1f)
     }
 }
