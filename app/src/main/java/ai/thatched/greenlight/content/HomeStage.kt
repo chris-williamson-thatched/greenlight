@@ -958,7 +958,7 @@ private const val FRAME_MAX_W = 0.6f
 /** Screen row (px) of the model box centre: middle of the clear space under the panels (bottom ~1050 px). */
 private const val FRAME_CY = 1590f
 /** Screen row (px) of the box base when the cut is placed on a given plane height (debug fitcut + plane). */
-private const val FIT_BOTTOM = 2110f
+private const val FIT_BOTTOM = 2150f
 /** Default eye for framing; the emulator camera sits here looking down -z. */
 private val EYE = Vector3(0f, 1.6f, 0f)
 
