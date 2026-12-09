@@ -128,11 +128,12 @@ fun ReviewControlWindow(
                 ) {
                     BasicText("Compare v1", style = TextStyle(if (compareOn) OnAccent else Ink, 16.sp))
                 }
-                if (compareOn) {
-                    Legend(Added, "Added ${diffCounts.first}")
-                    Legend(Changed, "Changed ${diffCounts.second}")
-                    Legend(Removed, "Removed ${diffCounts.third}")
-                }
+            }
+            // Own row, one line each: beside the button the three labels wrapped mid-word (owner-M6).
+            if (compareOn) Row(verticalAlignment = Alignment.CenterVertically) {
+                Legend(Added, "Added ${diffCounts.first}")
+                Legend(Changed, "Changed ${diffCounts.second}")
+                Legend(Removed, "Removed ${diffCounts.third}")
             }
         }
         BasicText(measureLabel, style = TextStyle(Accent, 26.sp))
@@ -142,8 +143,8 @@ fun ReviewControlWindow(
 
 @Composable
 private fun Legend(c: Color, text: String) {
-    Box(Modifier.padding(start = 12.dp, end = 6.dp).size(14.dp).background(c, RoundedCornerShape(3.dp)))
-    BasicText(text, style = TextStyle(Ink, 15.sp))
+    Box(Modifier.padding(end = 6.dp).size(14.dp).background(c, RoundedCornerShape(3.dp)))
+    BasicText(text, Modifier.padding(end = 14.dp), style = TextStyle(Ink, 15.sp), maxLines = 1, softWrap = false)
 }
 
 /** A track you tap or drag; reports the touch x as a 0..1 fraction. */

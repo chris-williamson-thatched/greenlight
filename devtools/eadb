@@ -1,0 +1,3 @@
+#!/bin/sh
+# Emulator-only adb: never touches the company phone.
+exec /opt/homebrew/share/android-commandlinetools/platform-tools/adb -s "${EMU:-emulator-5554}" "$@"

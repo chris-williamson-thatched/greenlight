@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.compose.runtime.withFrameNanos
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
+import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.Material
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
@@ -13,7 +14,7 @@ import com.pico.spatial.core.math.Vector3
 /**
  * Shows a [RevisionDiff] of the open model (v2) against its previous revision (v1) on device. Added
  * parts take the BRAND.lock success tint, changed parts the warn tint; removed parts stay visible as a
- * faint red ghost taken from v1 and join the highlighter, so the Part row and select work on them too.
+ * see-through red ghost taken from v1, drawn on top of the shell, and join the highlighter, so the Part row and select work on them too.
  *
  * The three tint materials are built once from the lock's status tokens. Reading the parts and matching
  * them both run in 4 ms slices, one slice per frame, so a large model never costs one long frame.
@@ -21,7 +22,16 @@ import com.pico.spatial.core.math.Vector3
 class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
     private val addMat: Material = mat(BrandTokens.Dark.success, 1f)
     private val changeMat: Material = mat(BrandTokens.Dark.warn, 1f)
-    private val ghostMat: Material = mat(BrandTokens.Dark.error, GHOST)
+    // Removed parts usually sit inside the v2 shell: the ghost skips the depth test so it draws on top,
+    // and blends at GHOST opacity so the shell still reads through it.
+    private val ghostMat: Material = UnlitMaterial.create().apply {
+        setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.error, 1f))
+        setBlendingMode(BlendingMode.TRANSPARENT)
+        setOpacity(GHOST)
+        setDepthTest(false)
+        setDepthWrite(false)
+        toGlobal()
+    }
 
     private var v1: Entity? = null
     var added = 0; private set
@@ -147,8 +157,8 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
     companion object {
         private const val TAG = "Greenlight"
         private const val BUDGET = 4_000_000L
-        /** Brightness of the removed-part ghost: the error token dimmed so it reads as "gone", not as a part. */
-        private const val GHOST = 0.45f
+        /** Opacity of the removed-part ghost: see-through red, so it reads as "gone", not as a part. */
+        private const val GHOST = 0.6f
         private val ZERO = Vector3(0f, 0f, 0f)
         private val UX = Vector3(1f, 0f, 0f)
         private val UY = Vector3(0f, 1f, 0f)

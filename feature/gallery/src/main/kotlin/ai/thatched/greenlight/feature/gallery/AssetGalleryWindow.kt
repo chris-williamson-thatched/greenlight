@@ -55,7 +55,7 @@ fun AssetGalleryWindow(
             .background(Panel, RoundedCornerShape(20.dp))
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("Gallery", Modifier.weight(1f), style = TextStyle(Ink, 22.sp, FontWeight.SemiBold))
@@ -77,7 +77,7 @@ private fun ModelRow(model: BundledModel, open: Boolean, onOpen: (BundledModel) 
             .fillMaxWidth()
             .background(if (open) Tint else Track.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
             .pointerInput(model.id) { detectTapGestures { onOpen(model) } }
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
         BasicText(model.title, style = TextStyle(if (open) Accent else Ink, 16.sp, FontWeight.SemiBold))
         BasicText("CC0 · ${model.credit}", style = TextStyle(Muted, 12.sp))

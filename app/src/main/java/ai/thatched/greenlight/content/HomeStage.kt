@@ -159,7 +159,8 @@ private class Stage {
     /** Model scale set by open(): 1 for the pushed model, fitted to [fit] for gallery models. */
     var scale = 1f
     /** z openAndPlace gave the model (pushed back behind the portal when needed); the proof view keeps it. */
-    var placeZ = MODEL_POS.z
+    /** Where [frameModel] put the model on open; inspect starts from the same base. */
+    var placePos = MODEL_POS
     var fit = 0f
     /** Opens a bundled gallery model by asset id (set once the SpatialView content exists). */
     var openBundled: (suspend (String) -> Boolean)? = null
@@ -272,8 +273,8 @@ fun HomeStage() {
                 panelPos.x, panelPos.y, panelPos.z, panelW, panelH, rootPx, conf.screenWidthDp, conf.screenHeightDp))
         }
     }
-    // Four model rows plus header, status and progress need ~380 dp; the column also scrolls if the panel is shrunk.
-    val galleryPanel = panelSize(260.dp, 400.dp)
+    // Five model rows plus header, status and progress need ~400 dp; the column also scrolls if the panel is shrunk.
+    val galleryPanel = panelSize(260.dp, 430.dp)
     // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
     // fixed scene (portal, handles, panels) and, once loaded, the model's de-quantized bounds, plus margin.
     var box by remember { mutableStateOf(stageBox(null)) }
@@ -636,17 +637,9 @@ fun HomeStage() {
                         stage.measureA = b.min
                         stage.measureB = b.max
                     }
-                var wb = modelBounds(model, world)
-                // The portal clips and blocks taps on anything in front of its window, so push the model back
-                // until its nearest point sits behind the window (round 4: a 1 m cube's near corner stuck out).
-                wb?.let { (lo, hi) ->
-                    val over = hi.z - (PORTAL_POS.z - PORTAL_CLEAR)
-                    if (over > 0f) {
-                        model.components.set(modelTransform(MODEL_POS.z - over, stage.scale)); stage.placeZ = MODEL_POS.z - over
-                        wb = Vector3(lo.x, lo.y, lo.z - over) to Vector3(hi.x, hi.y, hi.z - over)
-                        Log.i(TAG, "model pushed back %.3f m behind the portal".format(over))
-                    }
-                }
+                // Lift and aim from the true bounds: the same pose DEBUG_INSPECT starts from, at the real scale.
+                val wb = frameModel(model, world, MODEL_POS, stage.scale, 0f, 0f)?.also { stage.placePos = it.pos }?.let { it.lo to it.hi }
+                if (wb != null) Log.i(TAG, "MODEL_FRAME lo=${wb.first} hi=${wb.second} pos=${stage.placePos}")
                 box = stageBox(wb)
                 if (debug) wb?.let { Log.i(TAG, "STAGE_BOUNDS lo=${it.first} hi=${it.second}") }
                 Log.i(TAG, "stage box w=%.3f h=%.3f d=%.3f m".format(box.first, box.second, box.third))
@@ -663,7 +656,7 @@ fun HomeStage() {
 
             fun root(model: Entity) {
                 model.setName("model")
-                model.components.set(modelTransform(MODEL_POS.z, stage.scale)); stage.placeZ = MODEL_POS.z
+                model.components.set(modelTransform(MODEL_POS.z, stage.scale)); stage.placePos = MODEL_POS
                 model.enabled = true
             }
 
@@ -888,20 +881,24 @@ private fun overlaps(a: FloatArray, b: FloatArray) = a[0] < b[2] && b[0] < a[2] 
 private fun FloatArray.fmt() = "%.0f,%.0f,%.0f,%.0f".format(this[0], this[1], this[2], this[3])
 
 /**
- * The proof view, done in place: the model keeps the spot openAndPlace gave it (the only placement that renders
- * reliably on the emulator; moving it put it off-frame in rounds 4-5). It only grows about its own origin and
- * tips toward the camera. The section plane goes through the model's own point at [frac] of its height.
+ * The proof view: the model tips toward the camera, then [frameModel] scales it to [INSPECT_SPAN] x [grow] of the
+ * frame height and lifts it into the same clear space it opens in. The section plane goes through the model's own
+ * point at [frac] of its height.
  */
 private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Float, pitch: Float, applyPlane: (Float, String) -> Unit, clearPlane: () -> Unit) {
     val model = model ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-model"); return }
     val world = world ?: return
-    val s = scale * grow
     model.components.set(TransformComponent().apply {
-        setPosition(Vector3(MODEL_POS.x, MODEL_POS.y, placeZ)); setScaleVector(Vector3(s)); setEulerAngles(EulerAngles(pitch, 30f, 0f))
+        setPosition(MODEL_POS); setScaleVector(Vector3(scale)); setEulerAngles(EulerAngles(pitch, 30f, 0f))
     })
     // Retake 1: bounds read in the same frame lagged the new transform (plane landed near the base). Let it apply.
     delay(400)
-    val (lo, hi) = modelBounds(model, world) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
+    // Scale to INSPECT_SPAN x grow of the frame height and lift into the clear space, from the tilted true bounds.
+    val f = frameModel(model, world, MODEL_POS, scale, pitch, INSPECT_SPAN * grow) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
+    val s = f.scale
+    delay(400)
+    // INSPECT_FRAME and the plane come from the bounds read after the move, not the pre-move ones (round 2 bug).
+    val (lo, hi) = modelBounds(model, world) ?: (f.lo to f.hi)
     val (ml, mh) = modelBounds(model, model)!!
     val wy = world.convertPositionFrom(Vector3((ml.x + mh.x) / 2, ml.y + frac * (mh.y - ml.y), (ml.z + mh.z) / 2), model).y
     var bracketY = Float.NaN
@@ -920,7 +917,7 @@ private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Fl
     val y = inspectPlane
     if (section) applyPlane(y, "inspect") else clearPlane()
     Log.i(TAG, "INSPECT_DONE ok=true section=$section frac=%.2f worldY=%.4f bracketY=%.4f box=%.3f,%.3f,%.3f..%.3f,%.3f,%.3f plane=%.4f readback=%.4f scale=%.5f grow=%.2f pitch=%.0f z=%.3f".format(
-        frac, wy, bracketY, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, y, this.section?.readbackY() ?: Float.NaN, s, grow, pitch, placeZ))
+        frac, wy, bracketY, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, y, this.section?.readbackY() ?: Float.NaN, s, grow, pitch, f.pos.z))
 }
 
 private fun readExtra(ctx: android.content.Context, name: String): String? =
@@ -933,7 +930,47 @@ private const val PORTAL_CLEAR = 0.03f
 // DEBUG_INSPECT view: growth about the model's own origin and tilt toward the camera (degrees); override with --ef grow/pitch.
 /** Plane height measured by the section-off call, reused by the section-on call. */
 private var inspectPlane = Float.NaN
-private const val INSPECT_GROW = 2.2f
+private const val INSPECT_GROW = 1f
+/** Model box height as a fraction of the frame in the inspect view (explode adds a little on top). */
+private const val INSPECT_SPAN = 0.42f
+/** Widest the model box may be, as a fraction of the frame width (taps right of ~79% raise no event). */
+private const val FRAME_MAX_W = 0.6f
+/** Screen row (px) of the model box centre: middle of the clear space under the panels (bottom ~1050 px). */
+private const val FRAME_CY = 1590f
+/** Default eye for framing; the emulator camera sits here looking down -z. */
+private val EYE = Vector3(0f, 1.6f, 0f)
+
+private class Framed(val lo: Vector3, val hi: Vector3, val pos: Vector3, val scale: Float)
+
+/**
+ * Lifts and aims [model] from its true world bounds. The model must already carry position [p0], scale [s0] and
+ * tilt [pitch] (bounds read with it). With [span] > 0 the scale is changed so the box is that fraction of the
+ * frame height (and at most [FRAME_MAX_W] wide); the box centre then goes to x MODEL_POS.x, screen row [FRAME_CY],
+ * z MODEL_POS.z, and the model is pushed back until its nearest point sits behind the portal window (the portal
+ * clips and blocks taps in front of it; round 4). Scale and move are affine, so the new bounds are exact.
+ */
+private fun frameModel(model: Entity, world: Entity, p0: Vector3, s0: Float, pitch: Float, span: Float): Framed? {
+    val (lo, hi) = modelBounds(model, world) ?: return null
+    val d = EYE.z - MODEL_POS.z
+    var k = 1f
+    if (span > 0f && hi.y > lo.y) {
+        k = span * FRAME_H * d / INSPECT_FOCAL / (hi.y - lo.y)
+        if (hi.x > lo.x) k = minOf(k, FRAME_MAX_W * FRAME_W * d / INSPECT_FOCAL / (hi.x - lo.x))
+    }
+    val cy = EYE.y - (FRAME_CY - FRAME_H / 2f) * d / INSPECT_FOCAL
+    var p = Vector3(
+        MODEL_POS.x - k * ((lo.x + hi.x) / 2f - p0.x),
+        cy - k * ((lo.y + hi.y) / 2f - p0.y),
+        MODEL_POS.z - k * ((lo.z + hi.z) / 2f - p0.z)
+    )
+    val over = p.z + k * (hi.z - p0.z) - (PORTAL_POS.z - PORTAL_CLEAR)
+    if (over > 0f) p = Vector3(p.x, p.y, p.z - over)
+    fun moved(v: Vector3) = Vector3(p.x + k * (v.x - p0.x), p.y + k * (v.y - p0.y), p.z + k * (v.z - p0.z))
+    model.components.set(TransformComponent().apply {
+        setPosition(p); setScaleVector(Vector3(s0 * k)); setEulerAngles(EulerAngles(pitch, 30f, 0f))
+    })
+    return Framed(moved(lo), moved(hi), p, s0 * k)
+}
 private const val INSPECT_PITCH = 40f
 /** Emulator frame (px) and focal length (px) for the INSPECT_FRAME projection. */
 private const val FRAME_W = 2160f
@@ -946,6 +983,7 @@ private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
     var lo: Vector3? = null
     var hi: Vector3? = null
     fun visit(e: Entity) {
+        if (!e.enabled) return  // hidden v1 parts under Compare would stretch the box
         MeasureController.trueBounds(e)?.let { (a, b) ->
             for (i in 0 until 8) {
                 val c = Vector3(if (i and 1 == 0) a.x else b.x, if (i and 2 == 0) a.y else b.y, if (i and 4 == 0) a.z else b.z)
