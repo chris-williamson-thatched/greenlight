@@ -349,8 +349,10 @@ fun HomeStage() {
         }
     }
 
-    fun inspect(section: Boolean, frac: Float, grow: Float, pitch: Float) {
-        scope.launch { stage.inspectInPlace(section, frac, grow, pitch, ::applyPlane) { stage.section?.clear(); sectionOn = false } }
+    fun inspect(section: Boolean, frac: Float, grow: Float, pitch: Float, fitCut: Boolean = false, plane: Float = Float.NaN, handles: Boolean = true) {
+        // Debug view only: hide the handle pills the way the compare view does.
+        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) { h.entity.enabled = handles; h.rail.enabled = handles }
+        scope.launch { stage.inspectInPlace(section, frac, grow, pitch, ::applyPlane, fitCut, plane) { stage.section?.clear(); sectionOn = false } }
     }
 
     DisposableEffect(Unit) {
@@ -362,7 +364,8 @@ fun HomeStage() {
                     if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
                     return
                 }
-                if (i.action == ACTION_DEBUG_INSPECT) return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH))
+                if (i.action == ACTION_DEBUG_INSPECT) return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH),
+                    i.getBooleanExtra("fitcut", false), i.getFloatExtra("plane", Float.NaN), i.getBooleanExtra("handles", true))
                 if (i.action == ACTION_DEBUG_DIFF) return compare(i.getBooleanExtra("on", true))
                 if (i.action != ACTION_DEBUG_OPEN) return reset()
                 val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
@@ -893,7 +896,7 @@ private fun FloatArray.fmt() = "%.0f,%.0f,%.0f,%.0f".format(this[0], this[1], th
  * frame height and lifts it into the same clear space it opens in. The section plane goes through the model's own
  * point at [frac] of its height.
  */
-private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Float, pitch: Float, applyPlane: (Float, String) -> Unit, clearPlane: () -> Unit) {
+private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Float, pitch: Float, applyPlane: (Float, String) -> Unit, fitCut: Boolean = false, plane: Float = Float.NaN, clearPlane: () -> Unit) {
     val model = model ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-model"); return }
     val world = world ?: return
     model.components.set(TransformComponent().apply {
@@ -902,7 +905,16 @@ private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Fl
     // Retake 1: bounds read in the same frame lagged the new transform (plane landed near the base). Let it apply.
     delay(400)
     // Scale to INSPECT_SPAN x grow of the frame height and lift into the clear space, from the tilted true bounds.
-    val f = frameModel(model, world, MODEL_POS, scale, pitch, INSPECT_SPAN * grow) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
+    // fitCut: frame the part below the cut (from the base to [frac] of the height), not the whole model; with
+    // [plane] set, the model is placed so that cut lands on that portal-relative height.
+    var cut = 1f
+    if (fitCut) modelBounds(model, world)?.let { (lo0, hi0) ->
+        val (ml0, mh0) = modelBounds(model, model)!!
+        val wy0 = world.convertPositionFrom(Vector3((ml0.x + mh0.x) / 2, ml0.y + frac * (mh0.y - ml0.y), (ml0.z + mh0.z) / 2), model).y
+        if (hi0.y > lo0.y) cut = ((wy0 - lo0.y) / (hi0.y - lo0.y)).coerceIn(0.05f, 1f)
+    }
+    val topY = if (fitCut && !plane.isNaN()) PORTAL_POS.y + plane else Float.NaN
+    val f = frameModel(model, world, MODEL_POS, scale, pitch, INSPECT_SPAN * grow, cut, topY) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
     val s = f.scale
     delay(400)
     // INSPECT_FRAME and the plane come from the bounds read after the move, not the pre-move ones (round 2 bug).
@@ -921,7 +933,7 @@ private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Fl
         Log.i(TAG, "INSPECT_FRAME box=${box?.fmt()} span=%.2f".format(box?.let { (it[3] - it[1]) / FRAME_H } ?: Float.NaN))
     }
     // Retake 2: the section-on call read different bounds than the section-off one; reuse the first stable height.
-    if (!section || inspectPlane.isNaN()) inspectPlane = wy - PORTAL_POS.y
+    if (!section || inspectPlane.isNaN() || fitCut) inspectPlane = if (fitCut && !plane.isNaN()) plane else wy - PORTAL_POS.y
     val y = inspectPlane
     if (section) applyPlane(y, "inspect") else clearPlane()
     Log.i(TAG, "INSPECT_DONE ok=true section=$section frac=%.2f worldY=%.4f bracketY=%.4f box=%.3f,%.3f,%.3f..%.3f,%.3f,%.3f plane=%.4f readback=%.4f scale=%.5f grow=%.2f pitch=%.0f z=%.3f".format(
@@ -945,6 +957,8 @@ private const val INSPECT_SPAN = 0.42f
 private const val FRAME_MAX_W = 0.6f
 /** Screen row (px) of the model box centre: middle of the clear space under the panels (bottom ~1050 px). */
 private const val FRAME_CY = 1590f
+/** Screen row (px) of the box base when the cut is placed on a given plane height (debug fitcut + plane). */
+private const val FIT_BOTTOM = 2110f
 /** Default eye for framing; the emulator camera sits here looking down -z. */
 private val EYE = Vector3(0f, 1.6f, 0f)
 
@@ -957,19 +971,26 @@ private class Framed(val lo: Vector3, val hi: Vector3, val pos: Vector3, val sca
  * z MODEL_POS.z, and the model is pushed back until its nearest point sits behind the portal window (the portal
  * clips and blocks taps in front of it; round 4). Scale and move are affine, so the new bounds are exact.
  */
-private fun frameModel(model: Entity, world: Entity, p0: Vector3, s0: Float, pitch: Float, span: Float): Framed? {
-    val (lo, hi) = modelBounds(model, world) ?: return null
-    val d = EYE.z - MODEL_POS.z
+private fun frameModel(model: Entity, world: Entity, p0: Vector3, s0: Float, pitch: Float, span: Float, cut: Float = 1f, topY: Float = Float.NaN): Framed? {
+    val (lo, hiAll) = modelBounds(model, world) ?: return null
+    // [cut] < 1 frames only the box from the base to that fraction of the height.
+    val hi = Vector3(hiAll.x, lo.y + cut * (hiAll.y - lo.y), hiAll.z)
+    // [topY]: the box sits on row [FIT_BOTTOM] and its distance is chosen so its top (the cut) lands on world height topY.
+    val topRow = FIT_BOTTOM - span * FRAME_H
+    val dz = if (!topY.isNaN() && span > 0f && topRow > FRAME_H / 2f + 1f) (EYE.y - topY) * INSPECT_FOCAL / (topRow - FRAME_H / 2f) else Float.NaN
+    val zc = if (dz > 0f) EYE.z - dz else MODEL_POS.z
+    val rowC = if (dz > 0f) topRow + span * FRAME_H / 2f else FRAME_CY
+    val d = EYE.z - zc
     var k = 1f
     if (span > 0f && hi.y > lo.y) {
         k = span * FRAME_H * d / INSPECT_FOCAL / (hi.y - lo.y)
         if (hi.x > lo.x) k = minOf(k, FRAME_MAX_W * FRAME_W * d / INSPECT_FOCAL / (hi.x - lo.x))
     }
-    val cy = EYE.y - (FRAME_CY - FRAME_H / 2f) * d / INSPECT_FOCAL
+    val cy = EYE.y - (rowC - FRAME_H / 2f) * d / INSPECT_FOCAL
     var p = Vector3(
         MODEL_POS.x - k * ((lo.x + hi.x) / 2f - p0.x),
         cy - k * ((lo.y + hi.y) / 2f - p0.y),
-        MODEL_POS.z - k * ((lo.z + hi.z) / 2f - p0.z)
+        zc - k * ((lo.z + hi.z) / 2f - p0.z)
     )
     val over = p.z + k * (hi.z - p0.z) - (PORTAL_POS.z - PORTAL_CLEAR)
     if (over > 0f) p = Vector3(p.x, p.y, p.z - over)
@@ -977,7 +998,7 @@ private fun frameModel(model: Entity, world: Entity, p0: Vector3, s0: Float, pit
     model.components.set(TransformComponent().apply {
         setPosition(p); setScaleVector(Vector3(s0 * k)); setEulerAngles(EulerAngles(pitch, 30f, 0f))
     })
-    return Framed(moved(lo), moved(hi), p, s0 * k)
+    return Framed(moved(lo), moved(hiAll), p, s0 * k)
 }
 private const val INSPECT_PITCH = 40f
 /** Emulator frame (px) and focal length (px) for the INSPECT_FRAME projection. */
