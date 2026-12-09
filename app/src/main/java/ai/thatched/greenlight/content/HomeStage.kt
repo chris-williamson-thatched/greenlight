@@ -364,8 +364,8 @@ fun HomeStage() {
                     if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
                     return
                 }
-                if (i.action == ACTION_DEBUG_INSPECT) return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH),
-                    i.getBooleanExtra("fitcut", false), i.getFloatExtra("plane", Float.NaN), i.getBooleanExtra("handles", true))
+                if (i.action == ACTION_DEBUG_INSPECT) { inspectYaw = i.getFloatExtra("yaw", INSPECT_YAW); return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH),
+                    i.getBooleanExtra("fitcut", false), i.getFloatExtra("plane", Float.NaN), i.getBooleanExtra("handles", true)) }
                 if (i.action == ACTION_DEBUG_DIFF) return compare(i.getBooleanExtra("on", true))
                 if (i.action != ACTION_DEBUG_OPEN) return reset()
                 val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
@@ -900,7 +900,7 @@ private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Fl
     val model = model ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-model"); return }
     val world = world ?: return
     model.components.set(TransformComponent().apply {
-        setPosition(MODEL_POS); setScaleVector(Vector3(scale)); setEulerAngles(EulerAngles(pitch, 30f, 0f))
+        setPosition(MODEL_POS); setScaleVector(Vector3(scale)); setEulerAngles(EulerAngles(pitch, inspectYaw, 0f))
     })
     // Retake 1: bounds read in the same frame lagged the new transform (plane landed near the base). Let it apply.
     delay(400)
@@ -951,6 +951,9 @@ private const val PORTAL_CLEAR = 0.03f
 /** Plane height measured by the section-off call, reused by the section-on call. */
 private var inspectPlane = Float.NaN
 private const val INSPECT_GROW = 1f
+/** Debug-only turn of the inspect view (degrees); DEBUG_INSPECT --ef yaw sets it, default 30 as before. */
+private const val INSPECT_YAW = 30f
+private var inspectYaw = INSPECT_YAW
 /** Model box height as a fraction of the frame in the inspect view (explode adds a little on top). */
 private const val INSPECT_SPAN = 0.42f
 /** Widest the model box may be, as a fraction of the frame width; the box reads ~2x the drawn model (r5c stills), so 0.9 draws ~45%. */
@@ -996,7 +999,7 @@ private fun frameModel(model: Entity, world: Entity, p0: Vector3, s0: Float, pit
     if (over > 0f) p = Vector3(p.x, p.y, p.z - over)
     fun moved(v: Vector3) = Vector3(p.x + k * (v.x - p0.x), p.y + k * (v.y - p0.y), p.z + k * (v.z - p0.z))
     model.components.set(TransformComponent().apply {
-        setPosition(p); setScaleVector(Vector3(s0 * k)); setEulerAngles(EulerAngles(pitch, 30f, 0f))
+        setPosition(p); setScaleVector(Vector3(s0 * k)); setEulerAngles(EulerAngles(pitch, inspectYaw, 0f))
     })
     return Framed(moved(lo), moved(hiAll), p, s0 * k)
 }
