@@ -33,3 +33,18 @@ Upstream LICENSE files are copied verbatim into `../evidence/M3/licenses/` (firs
 - Licence: CC0-1.0 (base). Our edits are also released as CC0-1.0.
 - Our edits: moved the origin to the bottom centre; renamed the shell node `Bottle_Shell`; added three internal parts (`Pump_Base`, `Filter_Core`, `Mount_Bracket`) with their own plain materials; textures reduced from 2048 px to 1024 px; licence written into the GLB `asset.copyright` and `asset.extras`. `Mount_Bracket` deliberately runs 10 mm into `Filter_Core` (a planted review defect for the section tool demo).
 - Rebuild: `tools/make-defect-asset.sh` (details in `../evidence/M4/defect-asset.md`).
+
+## diff-v1.glb (fixture and bundled asset)
+- Model: Filter bottle, revision 1 (M6 revision-diff demo); byte-identical glTF content to `FilterBottle.glb`
+- Source / author: as `FilterBottle.glb` above (Microsoft base, edits by Thatched)
+- Licence: CC0-1.0. Our edits are also released as CC0-1.0.
+- Ships in: `core/testing/fixtures/diff-v1.glb`, `app/src/main/assets/gallery/diff-v1.glb`
+- Rebuild: `python3 -I tools/make-diff-fixtures.py app/src/main/assets/gallery/FilterBottle.glb core/testing/fixtures`
+
+## diff-v2.glb (fixture and bundled asset)
+- Model: Filter bottle, revision 2 (M6 revision-diff demo), derived from `diff-v1.glb`
+- Source / author: as `FilterBottle.glb` above (Microsoft base, edits by Thatched)
+- Licence: CC0-1.0. Our edits are also released as CC0-1.0.
+- Our edits (glTF node edits only, no new mesh data): `Bottle_Shell` scaled 1.1; `Pump_Base` moved 4 cm down; added `Cap_Ring`, `Side_Clip`, `Drip_Tray` (new nodes reusing the existing meshes); `Mount_Bracket` removed from the scene.
+- Ships in: `core/testing/fixtures/diff-v2.glb`, `app/src/main/assets/gallery/diff-v2.glb`
+- Rebuild: same command as `diff-v1.glb`
