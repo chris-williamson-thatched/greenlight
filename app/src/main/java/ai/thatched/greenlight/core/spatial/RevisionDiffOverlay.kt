@@ -3,11 +3,14 @@ package ai.thatched.greenlight.core.spatial
 import ai.thatched.greenlight.core.designsystem.BrandTokens
 import android.util.Log
 import androidx.compose.runtime.withFrameNanos
+import com.pico.spatial.core.ecs.DrawOrderGroup
+import com.pico.spatial.core.ecs.DrawOrderGroupComponent
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.Material
 import com.pico.spatial.core.ecs.resource.MeshResource
+import com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.core.math.Vector3
 
@@ -21,16 +24,30 @@ import com.pico.spatial.core.math.Vector3
  */
 class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
     private val addMat: Material = mat(BrandTokens.Dark.success, 1f)
-    private val changeMat: Material = mat(BrandTokens.Dark.warn, 1f)
-    // Removed parts usually sit inside the v2 shell: the ghost skips the depth test so it draws on top,
-    // and blends at GHOST opacity so the shell still reads through it.
-    private val ghostMat: Material = UnlitMaterial.create().apply {
-        setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.error, 1f))
-        setBlendingMode(BlendingMode.TRANSPARENT)
-        setOpacity(GHOST)
-        setDepthTest(false)
-        setDepthWrite(false)
-        toGlobal()
+    // The changed shell is see-through (lit, depth not written): the emulator renderer ignores the ghost's
+    // depthTest(false) and draw order (round 5 dump: ghost in place inside the shell, red material set, unseen).
+    private val changeMat: Material = runCatching {
+        PhysicallyBasedMaterial.create(BlendingMode.TRANSPARENT).apply {
+            setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.warn, 1f)); setRoughness(0.6f); setMetallic(0f)
+            setOpacity(SHELL); setDepthWrite(false); toGlobal()
+        } as Material
+    }.getOrElse { mat(BrandTokens.Dark.warn, 1f) }
+    // Removed parts usually sit inside the v2 shell: the ghost skips the depth test and blends at GHOST
+    // opacity. Without a draw order the opaque shell is drawn after it and paints it out (round 5 dump:
+    // ghost enabled, in place, ghost material set, yet unseen), so v2 parts and the ghost share one
+    // DrawOrderGroup with the ghost last.
+    private val ghostMat: Material = runCatching {
+        PhysicallyBasedMaterial.create(BlendingMode.TRANSPARENT).apply {
+            val red = GazeAndRayHighlighter.token(BrandTokens.Dark.error, 1f)
+            setBaseColor(red); setEmissiveColor(red); setRoughness(0.6f); setMetallic(0f)
+            setOpacity(GHOST); setDepthTest(false); setDepthWrite(false); toGlobal()
+        } as Material
+    }.getOrElse {
+        UnlitMaterial.create().apply {
+            setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.error, 1f))
+            setBlendingMode(BlendingMode.TRANSPARENT)
+            setOpacity(GHOST); setDepthTest(false); setDepthWrite(false); toGlobal()
+        }
     }
 
     private var v1: Entity? = null
@@ -83,6 +100,12 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
                 e.enabled = false
             }
         }
+        val group = DrawOrderGroup.create()
+        for (e in newMeshes) e.components.set(DrawOrderGroupComponent(group, 0))
+        for (j in oldMeshes.indices) if (diff.removed[j]) {
+            oldMeshes[j].components.set(DrawOrderGroupComponent(group, 1))
+            dumpGhost(oldMeshes[j])
+        }
         Log.i(TAG, "DIFF_DONE added=$added changed=$changed removed=$removed slices=${diff.slices}")
         return true
     }
@@ -101,6 +124,25 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
     fun forget() {
         v1 = null
         added = 0; changed = 0; removed = 0
+    }
+
+    // Evidence for "the ghost is missing": enabled chain, world bounds and material of a removed part.
+    private fun dumpGhost(e: Entity) {
+        var top: Entity = e
+        val chain = StringBuilder()
+        var cur: Entity? = e
+        while (cur != null) {
+            chain.append(cur.getName().ifBlank { "?" }).append(if (cur.enabled) "+" else "-").append('<')
+            top = cur
+            cur = cur.getParent()
+        }
+        val b = MeasureController.trueBounds(e)
+        val lo = b?.let { top.convertPositionFrom(it.first, e) }
+        val hi = b?.let { top.convertPositionFrom(it.second, e) }
+        val mc = e.components.get(ModelComponent::class.java)
+        val mats = runCatching { (0 until mc!!.materials.size).joinToString { k -> mc.materials.get(k)?.javaClass?.simpleName ?: "null" } }
+            .getOrElse { "err:${it.javaClass.simpleName}" }
+        Log.i(TAG, "GHOST_DUMP name=${e.getName()} chain=$chain wb=${lo?.let { "%.3f,%.3f,%.3f".format(it.x, it.y, it.z) }}..${hi?.let { "%.3f,%.3f,%.3f".format(it.x, it.y, it.z) }} mats=$mats")
     }
 
     // Same walk as the highlighter's collect(), so the order of parts matches.
@@ -159,11 +201,17 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
         private const val BUDGET = 4_000_000L
         /** Opacity of the removed-part ghost: see-through red, so it reads as "gone", not as a part. */
         private const val GHOST = 0.6f
+        /** Opacity of a changed shell, so a removed part inside it shows through. */
+        private const val SHELL = 0.55f
         private val ZERO = Vector3(0f, 0f, 0f)
         private val UX = Vector3(1f, 0f, 0f)
         private val UY = Vector3(0f, 1f, 0f)
 
-        private fun mat(v: Long, f: Float): Material =
-            UnlitMaterial.create().apply { setBaseColor(GazeAndRayHighlighter.token(v, f)); toGlobal() }
+        // Lit, so a tinted part keeps its shading and reads as a shape, not a flat cut-out.
+        private fun mat(v: Long, f: Float): Material = runCatching {
+            PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply {
+                setBaseColor(GazeAndRayHighlighter.token(v, f)); setRoughness(0.6f); setMetallic(0f); toGlobal()
+            } as Material
+        }.getOrElse { UnlitMaterial.create().apply { setBaseColor(GazeAndRayHighlighter.token(v, f)); toGlobal() } }
     }
 }

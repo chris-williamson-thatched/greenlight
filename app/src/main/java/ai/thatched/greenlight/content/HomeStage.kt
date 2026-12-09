@@ -235,6 +235,11 @@ fun HomeStage() {
     }
     var openId by remember { mutableStateOf<String?>(null) }
     var compareOn by remember { mutableStateOf(false) }
+    // The in-world section (teal) and explode (amber) drag handles read as stray parts in the compare view,
+    // whose colours mean added/changed/removed: hide them while Compare is on; the panel sliders stay.
+    LaunchedEffect(compareOn) {
+        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) { h.entity.enabled = !compareOn; h.rail.enabled = !compareOn }
+    }
     var diffCounts by remember { mutableStateOf(Triple(0, 0, 0)) }
     // Control window: moved by its grab bar, resized by its corner (the OS stage has no window chrome).
     // Kept for the process: coming back from another app recreates the activity, and the window keeps its place.

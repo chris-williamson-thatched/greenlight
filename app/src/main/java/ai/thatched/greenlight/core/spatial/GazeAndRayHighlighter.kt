@@ -3,8 +3,9 @@ package ai.thatched.greenlight.core.spatial
 import ai.thatched.greenlight.core.designsystem.BrandTokens
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
+import com.pico.spatial.core.ecs.resource.BlendingMode
 import com.pico.spatial.core.ecs.resource.Material
-import com.pico.spatial.core.ecs.resource.UnlitMaterial
+import com.pico.spatial.core.ecs.resource.PhysicallyBasedMaterial
 import com.pico.spatial.core.math.Color4
 
 /**
@@ -21,7 +22,7 @@ class GazeAndRayHighlighter {
     // materials with the full one; toGlobal() keeps these swap materials and the cached originals
     // alive across that destroy (else paint() hits a closed Material).
     private val hoverMat: Material = newMat(BrandTokens.Dark.ink)
-    private val selectMat: UnlitMaterial = newMat(BrandTokens.Dark.highlight)
+    private val selectMat: PhysicallyBasedMaterial = newMat(BrandTokens.Dark.highlight)
     // Pulse steps: the highlight token at 100% down to 70% brightness, made once.
     private val pulseSteps = Array(PULSE_STEPS) { k -> token(BrandTokens.Dark.highlight, 1f - 0.3f * k / (PULSE_STEPS - 1)) }
     private var pulseStep = 0
@@ -198,7 +199,9 @@ class GazeAndRayHighlighter {
         private const val PULSE_STEPS = 6
         private const val PULSE_NANOS = 1_200_000_000L
 
-        private fun newMat(v: Long): UnlitMaterial = UnlitMaterial.create().apply { setBaseColor(token(v)); toGlobal() }
+        // Lit (not unlit): the highlighted part keeps its shading, so its form stays readable.
+        private fun newMat(v: Long): PhysicallyBasedMaterial =
+            PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply { setBaseColor(token(v)); setRoughness(0.6f); setMetallic(0f); toGlobal() }
 
         /** A BRAND.lock token as a colour; [f] scales brightness (the select pulse), 1 = the token itself. */
         fun token(v: Long, f: Float = 1f): Color4 =

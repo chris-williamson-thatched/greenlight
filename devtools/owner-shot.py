@@ -29,6 +29,7 @@ if m6:
     if "DIFF_DONE" not in logs(): print("compare tap missed; DEBUG_DIFF"); bcast("DEBUG_DIFF")
     print([x.split("Greenlight: ")[-1] for x in wait_for("DIFF_DONE", 20).splitlines() if "DIFF_DONE" in x][-1])
     grow = frame(grow, pitch); time.sleep(2.0)
+    if ex > 0: clear(); tap(*aim(H, b, "explode", fx=min(ex, 0.97)), wait=3.0); print([x.split("Greenlight: ")[-1] for x in logs().splitlines() if "explode factor" in x][-1:])
     open(png, "wb").write(sh(EADB, "exec-out", "screencap", "-p", binary=True)); print("saved", png, "grow", grow, "pitch", pitch)
     sys.exit(0)
 reset(); open_asset("FilterBottle")
