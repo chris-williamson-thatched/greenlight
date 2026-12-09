@@ -953,11 +953,11 @@ private var inspectPlane = Float.NaN
 private const val INSPECT_GROW = 1f
 /** Model box height as a fraction of the frame in the inspect view (explode adds a little on top). */
 private const val INSPECT_SPAN = 0.42f
-/** Widest the model box may be, as a fraction of the frame width (taps right of ~79% raise no event). */
-private const val FRAME_MAX_W = 0.6f
+/** Widest the model box may be, as a fraction of the frame width; the box reads ~2x the drawn model (r5c stills), so 0.9 draws ~45%. */
+private const val FRAME_MAX_W = 0.9f
 /** Screen row (px) of the model box centre: middle of the clear space under the panels (bottom ~1050 px). */
 private const val FRAME_CY = 1590f
-/** Screen row (px) of the box base when the cut is placed on a given plane height (debug fitcut + plane). */
+/** Screen row (px) of the box base when the cut is placed on a given plane height (debug fitcut + plane) */
 private const val FIT_BOTTOM = 2150f
 /** Default eye for framing; the emulator camera sits here looking down -z. */
 private val EYE = Vector3(0f, 1.6f, 0f)
