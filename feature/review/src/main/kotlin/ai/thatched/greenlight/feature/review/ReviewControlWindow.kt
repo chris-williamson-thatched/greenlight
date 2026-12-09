@@ -38,10 +38,16 @@ private val Ink = Color(Brand.ink)
 private val OnAccent = Color(Brand.bg)
 private val Muted = Color(Brand.muted)
 private val Highlight = Color(Brand.highlight)
+// Revision diff legend: the same status tokens the 3D tints are made from.
+private val Added = Color(Brand.success)
+private val Changed = Color(Brand.warn)
+private val Removed = Color(Brand.error)
 
 /**
  * Review controls under the 3D view. Every tool has a slider here paired with a handle in 3D:
  * section height and explode amount; plus normal flip, the selected part's name and the last measurement.
+ * "Compare v1" (shown when the model has an earlier revision) tints the diff; the legend gives the counts
+ * as (added, changed, removed).
  */
 @Composable
 fun ReviewControlWindow(
@@ -54,6 +60,10 @@ fun ReviewControlWindow(
     onExplode: (Float) -> Unit,
     measureLabel: String,
     selectedLabel: String = "",
+    compareOn: Boolean = false,
+    canCompare: Boolean = false,
+    onCompare: () -> Unit = {},
+    diffCounts: Triple<Int, Int, Int> = Triple(0, 0, 0),
     modifier: Modifier = Modifier,
     debugLog: ((String) -> Unit)? = null,
     extra: (@Composable (bounds: (String) -> Modifier) -> Unit)? = null
@@ -108,9 +118,32 @@ fun ReviewControlWindow(
             BasicText("Part", style = TextStyle(Muted, 16.sp), modifier = Modifier.width(118.dp))
             BasicText(selectedLabel.ifEmpty { "point at a part" }, style = TextStyle(if (selectedLabel.isEmpty()) Muted else Highlight, 18.sp))
         }
+        if (canCompare) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.then(bounds("compare"))
+                        .background(if (compareOn) Accent else Track, RoundedCornerShape(12.dp))
+                        .pointerInput(Unit) { detectTapGestures { onCompare() } }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    BasicText("Compare v1", style = TextStyle(if (compareOn) OnAccent else Ink, 16.sp))
+                }
+                if (compareOn) {
+                    Legend(Added, "Added ${diffCounts.first}")
+                    Legend(Changed, "Changed ${diffCounts.second}")
+                    Legend(Removed, "Removed ${diffCounts.third}")
+                }
+            }
+        }
         BasicText(measureLabel, style = TextStyle(Accent, 26.sp))
         extra?.invoke(::bounds)
     }
+}
+
+@Composable
+private fun Legend(c: Color, text: String) {
+    Box(Modifier.padding(start = 12.dp, end = 6.dp).size(14.dp).background(c, RoundedCornerShape(3.dp)))
+    BasicText(text, style = TextStyle(Ink, 15.sp))
 }
 
 /** A track you tap or drag; reports the touch x as a 0..1 fraction. */
