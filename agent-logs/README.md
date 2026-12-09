@@ -4,11 +4,11 @@ Greenlight was built by Thatched with Claude Code agents working to a written pl
 
 | Milestone | What it added | Verdict first line |
 |---|---|---|
-| M1 | Spatial scene, part picking, measure | `M1: PASS` |
-| M2 | Gallery, model loading, brand tokens | `M2: FAIL T2` (round recorded; fixed in later rounds) |
-| M3 | Section plane, explode | `M3: FAIL T2 owner-clip-hover` (round recorded; fixed in later rounds) |
-| M4 | Review defect asset, notes, GitHub export | `M4: PASS` |
-| M5 | Live AI review cards, Keep, no-leak check | `M5: PASS` (round 4) |
+| M1 | Input and core tools spike | `M1: PASS` |
+| M2 | Production skeleton and asset pipeline | `M2: FAIL T2` (round recorded; fixed in later rounds) |
+| M3 | Full spatial loop | `M3: FAIL T2 owner-clip-hover` (round recorded; fixed in later rounds) |
+| M4 | Notes, stamp, GitHub issue export | `M4: PASS` |
+| M5 | Structured AI review cards, offline cache, no-leak check | `M5: PASS` (round 4) |
 
 The M2 and M3 lines are the verdict files as saved at the time of that round, not the final state. The full verdict, report and judge files per milestone are kept in the development evidence folders (`evidence/M1` to `evidence/M5`), which are not part of this repository snapshot.
 
