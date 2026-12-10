@@ -163,6 +163,8 @@ private class Stage {
     var placePos = MODEL_POS
     var fit = 0f
     /** Opens a bundled gallery model by asset id (set once the SpatialView content exists). */
+    /** Debug builds only: opens a model file from the app files dir at 1:1 (DEBUG_OPEN of a non-bundled name, e.g. Box). */
+    var openLocal: (suspend (File) -> Boolean)? = null
     var openBundled: (suspend (String) -> Boolean)? = null
     /** Loads the previous revision of the open model, or null when it has none. */
     var loadPrevious: (suspend (String) -> Entity?)? = null
@@ -308,6 +310,7 @@ fun HomeStage() {
     fun reset() {
         // A perf run's scenario.txt left on the device sweeps explode and hover forever (M6 round 4 root cause).
         stage.scenario = false
+        inspectCx = Float.NaN; inspectCy = Float.NaN; inspectDist = Float.NaN
         File(ctx.getExternalFilesDir(null), "scenario.txt").delete()
         stage.diff.off()
         compareOn = false
@@ -365,12 +368,19 @@ fun HomeStage() {
                     if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
                     return
                 }
-                if (i.action == ACTION_DEBUG_INSPECT) { inspectYaw = i.getFloatExtra("yaw", INSPECT_YAW); return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH),
+                if (i.action == ACTION_DEBUG_INSPECT) { inspectYaw = i.getFloatExtra("yaw", INSPECT_YAW)
+                    inspectCx = i.getFloatExtra("cx", Float.NaN); inspectCy = i.getFloatExtra("cy", Float.NaN); inspectDist = i.getFloatExtra("dist", Float.NaN); return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH),
                     i.getBooleanExtra("fitcut", false), i.getFloatExtra("plane", Float.NaN), i.getBooleanExtra("handles", true)) }
                 if (i.action == ACTION_DEBUG_DIFF) return compare(i.getBooleanExtra("on", true))
                 if (i.action != ACTION_DEBUG_OPEN) return reset()
                 val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
                 val m = BUNDLED.firstOrNull { it.id.removeSuffix(".glb").equals(name, ignoreCase = true) }
+                val local = File(ctx.getExternalFilesDir(null), "$name.glb")
+                if (m == null && local.isFile) {
+                    openId = null
+                    scope.launch { Log.i(TAG, "OPEN_DONE name=$name ok=${stage.openLocal?.invoke(local)} local=true") }
+                    return
+                }
                 if (m == null) {
                     Log.w(TAG, "OPEN_DONE name=$name ok=false why=unknown (bundled: ${BUNDLED.joinToString { it.id }})")
                     return
@@ -792,6 +802,11 @@ fun HomeStage() {
             Log.i(TAG, "place mode=$placeMode")
             stage.reload = { openAndPlace() }
             // Bundled models ship in the APK; the loader reads files, so each is copied out once.
+            stage.openLocal = { f ->
+                stage.fit = 0f
+                val r = open(f, name = f.nameWithoutExtension)
+                if (r == null) false else { placeParts(r.first, r.second, null); true }
+            }
             stage.openBundled = { id ->
                 val f = File(ctx.getExternalFilesDir(null), "gallery/$id")
                 withContext(Dispatchers.IO) {
@@ -955,6 +970,10 @@ private const val INSPECT_GROW = 1f
 /** Debug-only turn of the inspect view (degrees); DEBUG_INSPECT --ef yaw sets it, default 30 as before. */
 private const val INSPECT_YAW = 30f
 private var inspectYaw = INSPECT_YAW
+/** Debug-only framing for capture (DEBUG_INSPECT --ef cx/cy screen px of the box centre, --ef dist metres); NaN keeps the defaults. */
+private var inspectCx = Float.NaN
+private var inspectCy = Float.NaN
+private var inspectDist = Float.NaN
 /** Model box height as a fraction of the frame in the inspect view (explode adds a little on top). */
 private const val INSPECT_SPAN = 0.42f
 /** Widest the model box may be, as a fraction of the frame width; the box reads ~2x the drawn model (r5c stills), so 0.9 draws ~45%. */
@@ -982,8 +1001,8 @@ private fun frameModel(model: Entity, world: Entity, p0: Vector3, s0: Float, pit
     // [topY]: the box sits on row [FIT_BOTTOM] and its distance is chosen so its top (the cut) lands on world height topY.
     val topRow = FIT_BOTTOM - span * FRAME_H
     val dz = if (!topY.isNaN() && span > 0f && topRow > FRAME_H / 2f + 1f) (EYE.y - topY) * INSPECT_FOCAL / (topRow - FRAME_H / 2f) else Float.NaN
-    val zc = if (dz > 0f) EYE.z - dz else MODEL_POS.z
-    val rowC = if (dz > 0f) topRow + span * FRAME_H / 2f else FRAME_CY
+    val zc = if (!inspectDist.isNaN()) EYE.z - inspectDist else if (dz > 0f) EYE.z - dz else MODEL_POS.z
+    val rowC = if (!inspectCy.isNaN()) inspectCy else if (dz > 0f) topRow + span * FRAME_H / 2f else FRAME_CY
     val d = EYE.z - zc
     var k = 1f
     if (span > 0f && hi.y > lo.y) {
@@ -992,7 +1011,7 @@ private fun frameModel(model: Entity, world: Entity, p0: Vector3, s0: Float, pit
     }
     val cy = EYE.y - (rowC - FRAME_H / 2f) * d / INSPECT_FOCAL
     var p = Vector3(
-        MODEL_POS.x - k * ((lo.x + hi.x) / 2f - p0.x),
+        (if (inspectCx.isNaN()) MODEL_POS.x else EYE.x + (inspectCx - FRAME_W / 2f) * d / INSPECT_FOCAL) - k * ((lo.x + hi.x) / 2f - p0.x),
         cy - k * ((lo.y + hi.y) / 2f - p0.y),
         zc - k * ((lo.z + hi.z) / 2f - p0.z)
     )
