@@ -361,6 +361,7 @@ fun HomeStage() {
             override fun onReceive(c: Context, i: Intent) {
                 if (i.action == ACTION_DEBUG_PANEL) {
                     movePanel(i.getFloatExtra("dx", 0f), i.getFloatExtra("dy", 0f))
+                    if (i.hasExtra("dz")) { panelPos = Vector3(panelPos.x, panelPos.y, panelPos.z + i.getFloatExtra("dz", 0f)); applyPanelTransform() }
                     if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
                     return
                 }
