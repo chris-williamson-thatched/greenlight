@@ -45,15 +45,15 @@ fun StampConfirmBanner(
                 .pointerInput(Unit) { detectTapGestures(onPress = { onPress(); tryAwaitRelease(); onRelease() }) }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            BasicText(if (armed) "Release, then confirm" else "Hold to greenlight", style = TextStyle(Color(Brand.ink), 21.sp))
+            BasicText(if (armed) "Release, then confirm" else "Hold to greenlight", style = TextStyle(Color(Brand.ink), 21.sp), maxLines = 1, softWrap = false)
         }
         Box(
-            Modifier.padding(start = 14.dp).then(confirmModifier)
+            Modifier.padding(start = 10.dp).then(confirmModifier)
                 .background(Color(if (armed) Brand.accent else Brand.surface), RoundedCornerShape(12.dp))
                 .pointerInput(Unit) { detectTapGestures { onConfirm() } }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            BasicText("Confirm", style = TextStyle(Color(if (armed) Brand.bg else Brand.muted), 21.sp))
+            BasicText("Confirm", style = TextStyle(Color(if (armed) Brand.bg else Brand.muted), 21.sp), maxLines = 1, softWrap = false)
         }
     }
 }

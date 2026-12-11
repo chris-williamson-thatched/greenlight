@@ -24,13 +24,11 @@ import ai.thatched.greenlight.core.spatial.RevisionDiffOverlay
 import ai.thatched.greenlight.core.designsystem.BrandTokens
 import ai.thatched.greenlight.core.spatial.GazeAndRayHighlighter
 import ai.thatched.greenlight.core.spatial.StageRoot
-import ai.thatched.greenlight.feature.gallery.AssetGalleryWindow
 import ai.thatched.greenlight.feature.gallery.BundledModel
 import com.pico.spatial.core.ecs.resource.UnlitMaterial
 import com.pico.spatial.ui.foundation.gesture.detectSpatialPointerEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import ai.thatched.greenlight.feature.review.ReviewControlWindow
 import androidx.compose.runtime.collectAsState
 import kotlinx.coroutines.delay
 import org.koin.core.context.GlobalContext
@@ -102,8 +100,8 @@ internal const val TAG = "Greenlight"
 private const val PLANE_MIN = -0.7f
 private const val PLANE_MAX = 0.7f
 private val PORTAL_POS = Vector3(0f, 1.2f, -0.9f)
-// x -0.15: taps right of ~79% of the view raise no event (round 4), so keep the model's right corner left of it.
-private val MODEL_POS = Vector3(-0.15f, 0.75f, -1.5f)
+// Left-centre of the wide view, clear of the dashboard window (x -0.85); taps right of ~79% of the view raise no event (round 4).
+private val MODEL_POS = Vector3(-0.85f, 0.95f, -1.5f)
 
 private fun modelTransform(z: Float, s: Float) = TransformComponent().apply {
     setPosition(Vector3(MODEL_POS.x, MODEL_POS.y, z))
@@ -111,13 +109,11 @@ private fun modelTransform(z: Float, s: Float) = TransformComponent().apply {
     setScaleVector(Vector3(s))
     setEulerAngles(EulerAngles(0f, 30f, 0f))
 }
-private val PANEL_POS = Vector3(0f, 1.85f, -0.75f)
-// Control window height at setup (dp; 1 dp = 1 mm at scale 1). The attachment texture keeps this size.
-private const val PANEL_H0 = 600f
+// Dashboard window centre: right of centre, above the table, so the model stands left of it in the same view.
+private val PANEL_POS = Vector3(0.22f, 1.68f, -0.86f)
+/** Dashboard width at setup (dp); the texture is DASH_W x DASH_H and this width sets its scale. */
+private const val PANEL_W0 = 1100f
 private const val PANEL_ID = "review.controls"
-// Upper left, clear of the model (owner-M2: it covered it). The emulator view is ~0.7 m wide here, so 1.0-1.5 m spacing would put it off screen.
-private val GALLERY_POS = Vector3(-0.245f, 1.78f, -0.7f)
-private const val GALLERY_YAW = 0f
 /** Backdrop and floor (children of the portal world, no colliders): token colours instead of the black void. */
 private val BACKDROP_POS = Vector3(0f, 1.5f, -2.6f)
 private const val BACKDROP_W = 5.2f
@@ -134,7 +130,6 @@ private val BUNDLED = listOf(
 )
 /** Largest extent (m) a gallery model is scaled down to. */
 private const val GALLERY_FIT = 0.8f
-private const val GALLERY_ID = "gallery.window"
 private const val WARM_GAP_MS = 1500L
 /** Debug builds only: `adb shell am broadcast -a ai.thatched.greenlight.DEBUG_RESET` (no section, explode 0, reload). */
 const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
@@ -145,6 +140,8 @@ const val ACTION_DEBUG_PANEL = "ai.thatched.greenlight.DEBUG_PANEL"
 const val ACTION_DEBUG_INSPECT = "ai.thatched.greenlight.DEBUG_INSPECT"
 /** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_DIFF [--ez on false]` compares the open model with v1, logs DIFF_DONE. */
 const val ACTION_DEBUG_DIFF = "ai.thatched.greenlight.DEBUG_DIFF"
+/** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_DASH --es name explode` lights a dashboard row and runs its action, logs DASH_ROW. */
+const val ACTION_DEBUG_DASH = "ai.thatched.greenlight.DEBUG_DASH"
 
 /** Everything the input handlers and the frame loop share. All objects are made once. */
 private class Stage {
@@ -212,7 +209,7 @@ private class Stage {
 /**
  * M1 review stage: a glTF model loaded at runtime from app storage, shown inside a portal world.
  * The portal's clip plane is the section; it moves by a 3D drag handle or the slider in
- * [ReviewControlWindow]. A second handle and slider explode the model; two clicks on the model
+ * the dashboard window (DashboardWindow). A second handle and slider explode the model; two clicks on the model
  * measure between the nearest part corners.
  */
 @OptIn(ExperimentalSpatialApi::class)
@@ -258,17 +255,15 @@ fun HomeStage() {
     var rootPx by remember { mutableStateOf("0x0") }
     val conf = LocalConfiguration.current
     val dpPx = density.density
-    val panel = panelSize(panelW.dp, panelH.dp)
-    // The attachment texture is sized once at setup, so a resize scales the whole window uniformly.
+    // The dashboard texture is laid out once at DASH_W x DASH_H; a resize scales the whole window uniformly.
+    val panel = panelSize(DASH_W.dp, DASH_H.dp)
+    var activeRow by remember { mutableStateOf("open") }
+    var partLabels by remember { mutableStateOf(emptyList<String>()) }
     fun applyPanelTransform() {
         PanelLayout.w = panelW; PanelLayout.h = panelH; PanelLayout.pos = panelPos
         panelEntityRef?.components?.set(TransformComponent().apply {
-            // Grow right and down from the top-left corner so a bigger window never covers the gallery.
-            val g = panelW / 420f - 1f
-            // Keep the top edge (grab bar) where a 430 dp window had it: the taller window grows down, not up.
-            val drop = (PANEL_H0 - 430f) / 2000f * (panelW / 420f)
-            setPosition(Vector3(panelPos.x + g * 0.21f, panelPos.y - g * 0.16f - drop, panelPos.z))
-            setScaleVector(Vector3(panelW / 420f))
+            setPosition(panelPos)
+            setScaleVector(Vector3(panelW / DASH_W))
         })
     }
     fun movePanel(dxM: Float, dyM: Float) {
@@ -276,8 +271,10 @@ fun HomeStage() {
         applyPanelTransform()
     }
     fun resizePanel(w: Float, h: Float) {
-        panelW = w.coerceIn(300f, 640f)
-        panelH = h.coerceIn(380f, 640f)
+        // One uniform scale: the height follows the width (the texture keeps its aspect).
+        panelW = w.coerceIn(800f, 1400f)
+        panelH = panelW * DASH_H / DASH_W
+        if (h != panelW * DASH_H / DASH_W && w == panelW) Log.i(TAG, "WINDOW_RESIZE h=$h ignored (uniform scale)")
         applyPanelTransform()
     }
     if (debug) {
@@ -286,8 +283,6 @@ fun HomeStage() {
                 panelPos.x, panelPos.y, panelPos.z, panelW, panelH, rootPx, conf.screenWidthDp, conf.screenHeightDp))
         }
     }
-    // Five model rows plus header, status and progress need ~400 dp; the column also scrolls if the panel is shrunk.
-    val galleryPanel = panelSize(260.dp, 430.dp)
     // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
     // fixed scene (portal, handles, panels) and, once loaded, the model's de-quantized bounds, plus margin.
     var box by remember { mutableStateOf(stageBox(null)) }
@@ -364,6 +359,18 @@ fun HomeStage() {
         scope.launch { stage.inspectInPlace(section, frac, grow, pitch, ::applyPlane, fitCut, plane) { stage.section?.clear(); sectionOn = false } }
     }
 
+    // Rail rows: light the row and make its tool visible (explode / section / compare start from a readable state).
+    fun dashRow(name: String, source: String) {
+        if (DASH_ROWS.none { it.first == name }) { Log.w(TAG, "DASH_ROW name=$name ok=false rows=${DASH_ROWS.joinToString("|") { it.first }}"); return }
+        activeRow = name
+        when (name) {
+            "explode" -> if (explode == 0f) applyExplode(0.5f, "dash")
+            "section" -> if (!sectionOn) applyPlane(0f, "dash")
+            "compare" -> if (!compareOn && openId?.let { Revision.previousOf(it) } != null) compare(true)
+        }
+        Log.i(TAG, "DASH_ROW name=$name source=$source ok=true")
+    }
+
     DisposableEffect(Unit) {
         if (!debug) return@DisposableEffect onDispose { }
         val receiver = object : BroadcastReceiver() {
@@ -378,6 +385,14 @@ fun HomeStage() {
                     inspectCx = i.getFloatExtra("cx", Float.NaN); inspectCy = i.getFloatExtra("cy", Float.NaN); inspectDist = i.getFloatExtra("dist", Float.NaN); return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH),
                     i.getBooleanExtra("fitcut", false), i.getFloatExtra("plane", Float.NaN), i.getBooleanExtra("handles", true)) }
                 if (i.action == ACTION_DEBUG_DIFF) return compare(i.getBooleanExtra("on", true))
+                if (i.action == ACTION_DEBUG_DASH) {
+                    // Optional --ez handles false: hide the in-world drag handles for a clean wide still (panel sliders stay).
+                    if (i.hasExtra("handles")) {
+                        val on = i.getBooleanExtra("handles", true)
+                        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) { h.entity.enabled = on; h.rail.enabled = on }
+                    }
+                    return dashRow(i.getStringExtra("name").orEmpty(), "debug")
+                }
                 if (i.action != ACTION_DEBUG_OPEN) return reset()
                 val name = i.getStringExtra("name").orEmpty().removeSuffix(".glb")
                 val m = BUNDLED.firstOrNull { it.id.removeSuffix(".glb").equals(name, ignoreCase = true) }
@@ -395,7 +410,7 @@ fun HomeStage() {
                 scope.launch { Log.i(TAG, "OPEN_DONE name=${m.id.removeSuffix(".glb")} ok=${stage.openBundled?.invoke(m.id)}") }
             }
         }
-        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN); addAction(ACTION_DEBUG_PANEL); addAction(ACTION_DEBUG_INSPECT); addAction(ACTION_DEBUG_DIFF) }
+        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN); addAction(ACTION_DEBUG_PANEL); addAction(ACTION_DEBUG_INSPECT); addAction(ACTION_DEBUG_DIFF); addAction(ACTION_DEBUG_DASH) }
         if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, filter)
         onDispose { ctx.unregisterReceiver(receiver) }
     }
@@ -508,26 +523,21 @@ fun HomeStage() {
                 },
             attachments = {
                 AttachmentPanel(PANEL_ID, panel, AttachmentPanelComponent.Alignment.CENTER) {
-                  Box(Modifier.fillMaxSize()) {
-                   Column(Modifier.fillMaxSize()) {
-                    // Grab bar: drag moves the window (1 dp of drag = 1 mm).
-                    Box(
-                        Modifier.fillMaxWidth().height(26.dp).background(Color(BrandTokens.Dark.surface))
-                            .onGloballyPositioned { c -> if (debug) { val o = c.positionInRoot(); Log.i(TAG, "SLIDER_BOUNDS name=grab l=%.1f t=%.1f r=%.1f b=%.1f".format(o.x, o.y, o.x + c.size.width, o.y + c.size.height)) } }
-                            .pointerInput(Unit) {
-                                // Applied once on release: moving mid-drag shifts the bar under the pointer and feeds back.
-                                var acc = androidx.compose.ui.geometry.Offset.Zero
-                                detectDragGestures(
-                                    onDragStart = { acc = androidx.compose.ui.geometry.Offset.Zero },
-                                    onDragEnd = {
-                                        movePanel(acc.x / dpPx / 1000f, -acc.y / dpPx / 1000f)
-                                        Log.i(TAG, "WINDOW_MOVE_END drag=%.0f,%.0fpx pos=$panelPos".format(acc.x, acc.y))
-                                    }
-                                ) { ch, d -> ch.consume(); acc += d }
-                            },
-                        contentAlignment = androidx.compose.ui.Alignment.Center
-                    ) { Box(Modifier.size(64.dp, 5.dp).background(Color(BrandTokens.Dark.muted))) }
-                    ReviewControlWindow(
+                    val selectPart: (String) -> Unit = { n ->
+                        (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let { stage.highlighter.select(it) }
+                    }
+                    DashboardWindow(
+                        activeRow = activeRow,
+                        onRow = { dashRow(it, "tap") },
+                        models = BUNDLED,
+                        openId = openId,
+                        loadState = loadState,
+                        onOpen = { m ->
+                            Log.i(TAG, "GALLERY_OPEN id=${m.id}")
+                            openId = m.id
+                            activeRow = "open"
+                            scope.launch { Log.i(TAG, "GALLERY_PLACED id=${m.id} ok=${stage.openBundled?.invoke(m.id)}") }
+                        },
                         planeFraction = (planeY - PLANE_MIN) / (PLANE_MAX - PLANE_MIN),
                         onPlaneFraction = { f -> applyPlane(PLANE_MIN + f * (PLANE_MAX - PLANE_MIN), "slider") },
                         planeLabel = if (sectionOn) "%+.3f m".format(planeY) else "off",
@@ -541,54 +551,25 @@ fun HomeStage() {
                         onExplode = { f -> applyExplode(f, "slider") },
                         measureLabel = measureLabel,
                         selectedLabel = selectedLabel,
+                        parts = partLabels,
+                        onPart = selectPart,
                         compareOn = compareOn,
                         canCompare = openId?.let { Revision.previousOf(it) } != null,
                         onCompare = { compare(!compareOn) },
                         diffCounts = diffCounts,
+                        onMove = { acc ->
+                            // Applied once on release: moving mid-drag shifts the bar under the pointer and feeds back.
+                            // Drag px are texture px; the window is scaled by panelW / DASH_W in the room.
+                            val k = panelW / DASH_W
+                            movePanel(acc.x / dpPx / 1000f * k, -acc.y / dpPx / 1000f * k)
+                            Log.i(TAG, "WINDOW_MOVE_END drag=%.0f,%.0fpx pos=$panelPos".format(acc.x, acc.y))
+                        },
+                        onResize = { acc ->
+                            resizePanel(panelW + acc.x / dpPx, panelH + acc.y / dpPx)
+                            Log.i(TAG, "WINDOW_RESIZE_END drag=%.0f,%.0fpx size=${panelW}x$panelH".format(acc.x, acc.y))
+                        },
                         debugLog = if (debug) { line -> Log.i(TAG, line) } else null,
-                        extra = { b ->
-                            M4Session.Rows(b, debug) { n ->
-                                (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let { stage.highlighter.select(it) }
-                            }
-                        }
-                    )
-                    // Resize corner: drag grows or shrinks the window. Sits right under the card, not at the
-                    // bottom of the attachment, so it never floats apart from the window.
-                    Box(Modifier.fillMaxWidth()) {
-                    Box(
-                        Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(end = 8.dp).size(30.dp)
-                            .drawBehind {
-                                // Two short diagonal grip strokes in the corner, not a filled square.
-                                val c = Color(BrandTokens.Dark.muted); val w = 2.dp.toPx(); val e = size.width - 4.dp.toPx(); val b = size.height - 4.dp.toPx()
-                                drawLine(c, androidx.compose.ui.geometry.Offset(e - 14.dp.toPx(), b), androidx.compose.ui.geometry.Offset(e, b - 14.dp.toPx()), w)
-                                drawLine(c, androidx.compose.ui.geometry.Offset(e - 7.dp.toPx(), b), androidx.compose.ui.geometry.Offset(e, b - 7.dp.toPx()), w)
-                            }
-                            .onGloballyPositioned { c -> if (debug) { val o = c.positionInRoot(); Log.i(TAG, "SLIDER_BOUNDS name=corner l=%.1f t=%.1f r=%.1f b=%.1f".format(o.x, o.y, o.x + c.size.width, o.y + c.size.height)) } }
-                            .pointerInput(Unit) {
-                                var acc = androidx.compose.ui.geometry.Offset.Zero
-                                detectDragGestures(
-                                    onDragStart = { acc = androidx.compose.ui.geometry.Offset.Zero },
-                                    onDragEnd = {
-                                        resizePanel(panelW + acc.x / dpPx, panelH + acc.y / dpPx)
-                                        Log.i(TAG, "WINDOW_RESIZE_END drag=%.0f,%.0fpx size=${panelW}x$panelH".format(acc.x, acc.y))
-                                    }
-                                ) { ch, d -> ch.consume(); acc += d }
-                            }
-                    )
-                    }
-                   }
-                  }
-                }
-                AttachmentPanel(GALLERY_ID, galleryPanel, AttachmentPanelComponent.Alignment.CENTER) {
-                    AssetGalleryWindow(
-                        models = BUNDLED,
-                        openId = openId,
-                        state = loadState,
-                        onOpen = { m ->
-                            Log.i(TAG, "GALLERY_OPEN id=${m.id}")
-                            openId = m.id
-                            scope.launch { Log.i(TAG, "GALLERY_PLACED id=${m.id} ok=${stage.openBundled?.invoke(m.id)}") }
-                        }
+                        selectPart = selectPart
                     )
                 }
             }
@@ -667,16 +648,6 @@ fun HomeStage() {
                 content.addEntity(panelEntity)
                 Log.i(TAG, "control panel attached at $panelPos size=${panelW}x${panelH}dp")
             } ?: Log.w(TAG, "control panel entity missing")
-            attachments.entity(GALLERY_ID)?.let { galleryEntity ->
-                galleryEntity.components.set(
-                    TransformComponent().apply {
-                        setPosition(GALLERY_POS)
-                        setEulerAngles(EulerAngles(0f, GALLERY_YAW, 0f))
-                    }
-                )
-                content.addEntity(galleryEntity)
-                Log.i(TAG, "gallery window attached at $GALLERY_POS")
-            } ?: Log.w(TAG, "gallery window entity missing")
 
             fun finishPlace(model: Entity) {
                 // The old model, and the v1 copy under it, is destroyed by now.
@@ -685,6 +656,7 @@ fun HomeStage() {
                 stage.model = model
                 stage.highlighter.attach(model)
                 selectedLabel = ""
+                partLabels = (0 until stage.highlighter.partCount).map { stage.highlighter.label(it) }
                 Log.i(TAG, "HIGHLIGHT parts=${stage.highlighter.partCount} labels=${(0 until stage.highlighter.partCount).joinToString("|") { stage.highlighter.label(it) }}")
                 stage.explode.attach(model)
                 stage.measure =
@@ -1094,12 +1066,14 @@ private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
 
 /**
  * Width, height, depth (m) of a box centred on the stage view that holds the portal, both handles,
- * the control panel, the gallery and the model bounds, plus [BOX_MARGIN] on every side.
+ * the dashboard window and the model bounds, plus [BOX_MARGIN] on every side.
  */
 private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float> {
     val pts = mutableListOf(
         Vector3(-0.7f, PORTAL_POS.y - 0.7f, PORTAL_POS.z), Vector3(0.7f, PORTAL_POS.y + 0.7f, PORTAL_POS.z),
-        Vector3(GALLERY_POS.x - 0.25f, GALLERY_POS.y - 0.2f, GALLERY_POS.z), PANEL_POS,
+        // Dashboard corners at its setup size (dp = mm, scaled by PANEL_W0 / DASH_W).
+        Vector3(PANEL_POS.x - PANEL_W0 / 2000f, PANEL_POS.y - PANEL_W0 * DASH_H / DASH_W / 2000f, PANEL_POS.z),
+        Vector3(PANEL_POS.x + PANEL_W0 / 2000f, PANEL_POS.y + PANEL_W0 * DASH_H / DASH_W / 2000f, PANEL_POS.z),
         Vector3(BACKDROP_POS.x - BACKDROP_W / 2f, BACKDROP_POS.y + BACKDROP_H / 2f, BACKDROP_POS.z),
         Vector3(BACKDROP_POS.x + BACKDROP_W / 2f, FLOOR_POS.y, FLOOR_POS.z + FLOOR_D / 2f)
     )
@@ -1113,8 +1087,8 @@ private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float
 }
 
 private object PanelLayout {
-    var w = 480f
-    var h = PANEL_H0
+    var w = PANEL_W0
+    var h = PANEL_W0 * DASH_H / DASH_W
     var pos = PANEL_POS
 }
 

@@ -142,14 +142,14 @@ fun ReviewControlWindow(
 }
 
 @Composable
-private fun Legend(c: Color, text: String) {
+fun Legend(c: Color, text: String) {
     Box(Modifier.padding(end = 6.dp).size(14.dp).background(c, RoundedCornerShape(3.dp)))
     BasicText(text, Modifier.padding(end = 14.dp), style = TextStyle(Ink, 21.sp), maxLines = 1, softWrap = false)
 }
 
 /** A track you tap or drag; reports the touch x as a 0..1 fraction. */
 @Composable
-private fun FractionSlider(value: Float, onValue: (Float) -> Unit, modifier: Modifier = Modifier) {
+fun FractionSlider(value: Float, onValue: (Float) -> Unit, modifier: Modifier = Modifier) {
     BoxWithConstraints(
         modifier
             .height(40.dp)
@@ -171,7 +171,7 @@ private fun FractionSlider(value: Float, onValue: (Float) -> Unit, modifier: Mod
 }
 
 /** On-screen part name from a raw model node name: "Mount_Bracket" -> "Mount bracket". Matching keeps the raw name. */
-internal fun prettyPartName(raw: String): String {
+fun prettyPartName(raw: String): String {
     val words = raw.replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
     return words.mapIndexed { i, w -> if (i == 0) w.replaceFirstChar { it.uppercase() } else if (w.length > 1 && w.all { it.isUpperCase() || it.isDigit() }) w else w.lowercase() }.joinToString(" ")
 }

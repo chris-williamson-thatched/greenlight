@@ -150,6 +150,12 @@ object M4Session {
 
     @Composable
     fun Rows(bounds: (String) -> Modifier, debug: Boolean, select: (String) -> Unit = {}) {
+        Receivers(debug, select); VerdictRow(bounds); ExportRow(bounds); FindingsList(bounds, select)
+    }
+
+    /** Debug receivers (note, measure, AI review, AI keep). Compose exactly once per screen. */
+    @Composable
+    fun Receivers(debug: Boolean, select: (String) -> Unit = {}) {
         val scope = rememberCoroutineScope()
         val ctx = LocalContext.current
         DisposableEffect(Unit) {
@@ -184,6 +190,12 @@ object M4Session {
             } else { ctx.registerReceiver(receiver, f); ctx.registerReceiver(aiReceiver, fa) }
             onDispose { ctx.unregisterReceiver(receiver); ctx.unregisterReceiver(aiReceiver) }
         }
+    }
+
+    /** Hold-to-greenlight stamp and its confirm step. */
+    @Composable
+    fun VerdictRow(bounds: (String) -> Modifier) {
+        val scope = rememberCoroutineScope()
         StampConfirmBanner(
             armed = armed,
             stampedLabel = stamped,
@@ -200,6 +212,12 @@ object M4Session {
             holdModifier = bounds("stamp"),
             confirmModifier = bounds("confirm")
         )
+    }
+
+    /** Export the stamped reviews as issues. */
+    @Composable
+    fun ExportRow(bounds: (String) -> Modifier) {
+        val scope = rememberCoroutineScope()
         ExportReportWindow(exportCount, exportStatus, onExport = {
             val todo = reviews.values.filter { it.status is ReviewStatus.Stamped }
             Log.i(TAG, "EXPORT_START n=${todo.size} endpoint=$endpoint")
@@ -214,6 +232,11 @@ object M4Session {
                 Log.i(TAG, "EXPORT_DONE ok=$ok n=${todo.size}")
             }
         }, buttonModifier = bounds("export"))
+    }
+
+    /** AI findings cards with Keep. */
+    @Composable
+    fun FindingsList(bounds: (String) -> Modifier, select: (String) -> Unit = {}) {
         // AI cards go last: placed above Stamp and Export they pushed those off the panel.
         val tick = aiTick
         review?.ai?.let { ai ->
