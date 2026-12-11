@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -42,7 +43,6 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -67,8 +67,8 @@ val DASH_ROWS = listOf(
 )
 
 /** Size the dashboard is laid out at (dp = mm at scale 1); a resize scales the whole window. */
-const val DASH_W = 1200f
-const val DASH_H = 740f
+const val DASH_W = 1280f
+const val DASH_H = 720f
 
 /**
  * One window for the whole review: rail (22%), tools (48%), AI findings + verdict + export (30%),
@@ -132,7 +132,7 @@ fun DashboardWindow(
             .background(Surface, shape)
             .border(1.dp, Line, shape)
     ) {
-        Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, bottom = 20.dp)) {
+        Column(Modifier.fillMaxSize().padding(start = 22.dp, end = 22.dp, bottom = 22.dp)) {
             // Grab strip: drag moves the window (applied once on release).
             Box(
                 Modifier.fillMaxWidth().height(24.dp).then(bounds("grab")).pointerInput(Unit) {
@@ -166,7 +166,7 @@ fun DashboardWindow(
                             }
                             Group(activeRow == "measure" || activeRow == "compare") {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    BasicText(measureLabel, style = TextStyle(Accent, 26.sp, FontWeight.SemiBold), modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    BasicText(measureLabel, style = TextStyle(if (measureLabel.endsWith(" cm")) Ink else Muted, 21.sp), modifier = Modifier.weight(1f))
                                     if (canCompare) Chip("Compare v1", compareOn, bounds("compare")) { onCompare() }
                                 }
                                 if (canCompare && compareOn) Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -188,7 +188,7 @@ fun DashboardWindow(
                         if (tick >= 0 && M4Session.review?.ai == null) {
                             BasicText(
                                 if (M4Session.review == null) "Open a model, then run AI review" else "Run AI review to get proposals",
-                                style = TextStyle(Muted, 21.sp), modifier = Modifier.padding(top = 10.dp)
+                                style = TextStyle(Muted, 18.sp), modifier = Modifier.padding(top = 10.dp)
                             )
                         }
                         M4Session.FindingsList(::bounds, selectPart)
@@ -260,7 +260,7 @@ private fun ModelCard(
                     modifier = Modifier.background(Bg, RoundedCornerShape(8.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
             }
         }
-        BasicText(GalleryText.status(state), style = TextStyle(Muted, 18.sp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        BasicText(GalleryText.status(state), style = TextStyle(Muted, 18.sp),
             modifier = Modifier.padding(top = 2.dp))
         Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Line, RoundedCornerShape(2.dp))) {
             Box(Modifier.fillMaxWidth(GalleryText.progress(state)).height(4.dp).background(Accent, RoundedCornerShape(2.dp)))
@@ -297,23 +297,23 @@ private fun StatTiles(partCount: Int, selected: String, measureLabel: String, mo
     val kept = ai?.findings?.count { it.state == AiFindingState.Kept } ?: 0
     val measured = measureLabel.endsWith(" cm")
     val saved = review?.measurements?.size ?: 0
-    Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    Row(modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         Tile("Parts", "$partCount", Accent, if (selected.isEmpty()) "tap a part to pick it" else prettyPartName(selected))
-        Tile("Measure", if (measured) measureLabel else "--", Highlight, "$saved saved on this review")
+        Tile("Measure", if (measured) measureLabel else "--", Highlight, "$saved saved")
         Tile("AI findings", if (ai == null) "--" else "$kept/${ai.findings.size}", Accent, if (ai == null) "no AI review yet" else "kept by you")
-        Tile("Issues", "${M4Session.exportCount}", Error, M4Session.exportStatus.ifEmpty { M4Session.stamped?.let { "stamped: $it" } ?: "stamp to queue export" })
+        Tile("Issues", "${M4Session.exportCount}", Error, M4Session.exportStatus.ifEmpty { M4Session.stamped?.let { "stamped: $it" } ?: "stamp to queue" })
     }
 }
 
 @Composable
 private fun androidx.compose.foundation.layout.RowScope.Tile(label: String, value: String, color: Color, sub: String) {
     Column(
-        Modifier.weight(1f).background(Bg, RoundedCornerShape(16.dp)).border(1.dp, Line, RoundedCornerShape(16.dp))
+        Modifier.weight(1f).fillMaxHeight().background(Bg, RoundedCornerShape(16.dp)).border(1.dp, Line, RoundedCornerShape(16.dp))
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         BasicText(label, style = TextStyle(Muted, 17.sp), maxLines = 1)
         BasicText(value, style = TextStyle(color, 38.sp, FontWeight.SemiBold), maxLines = 1)
-        BasicText(sub, style = TextStyle(Muted, 15.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        BasicText(sub, style = TextStyle(Muted, 15.sp))
     }
 }
 

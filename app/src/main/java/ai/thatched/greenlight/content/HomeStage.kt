@@ -109,10 +109,13 @@ private fun modelTransform(z: Float, s: Float) = TransformComponent().apply {
     setScaleVector(Vector3(s))
     setEulerAngles(EulerAngles(0f, 30f, 0f))
 }
-// Dashboard window centre: right of centre, above the table, so the model stands left of it in the same view.
-private val PANEL_POS = Vector3(0.22f, 1.68f, -0.86f)
-/** Dashboard width at setup (dp); the texture is DASH_W x DASH_H and this width sets its scale. */
-private const val PANEL_W0 = 1100f
+// Dashboard window centre: centred in the view and large (about x 240-1720, y 165-995 of a 1920x1080 frame).
+private val PANEL_POS = Vector3(0.06f, 1.621f, -0.86f)
+/** Dashboard width at setup (mm); the texture is DASH_W x DASH_H and this width sets its scale. */
+private const val PANEL_W0 = 1490f
+/** Side pose (DEBUG_PANEL --es pose bottle): a smaller window at the right so the model stands free on the left. */
+private val PANEL_POS_SIDE = Vector3(0.355f, 1.485f, -0.86f)
+private const val PANEL_W_SIDE = 700f
 private const val PANEL_ID = "review.controls"
 /** Backdrop and floor (children of the portal world, no colliders): token colours instead of the black void. */
 private val BACKDROP_POS = Vector3(0f, 1.5f, -2.6f)
@@ -272,7 +275,7 @@ fun HomeStage() {
     }
     fun resizePanel(w: Float, h: Float) {
         // One uniform scale: the height follows the width (the texture keeps its aspect).
-        panelW = w.coerceIn(800f, 1400f)
+        panelW = w.coerceIn(600f, 1800f)
         panelH = panelW * DASH_H / DASH_W
         if (h != panelW * DASH_H / DASH_W && w == panelW) Log.i(TAG, "WINDOW_RESIZE h=$h ignored (uniform scale)")
         applyPanelTransform()
@@ -325,6 +328,8 @@ fun HomeStage() {
         selectedLabel = ""
         openId = null
         M4Session.clear()
+        // Reset also puts the control window back at its start pose (a moved window survived RESET before).
+        panelW = PANEL_W0; panelH = PANEL_W0 * DASH_H / DASH_W; panelPos = PANEL_POS; applyPanelTransform()
         Log.i(TAG, "RESET section=off explode=0 scenario=off readback=${stage.section?.readbackY()}")
         scope.launch { Log.i(TAG, "RESET_DONE reload=${stage.reload?.invoke()}") }
     }
@@ -376,6 +381,12 @@ fun HomeStage() {
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(c: Context, i: Intent) {
                 if (i.action == ACTION_DEBUG_PANEL) {
+                    // Named poses: start (centred, large) or bottle (small, right); dx/dy/dz/w then adjust from there.
+                    when (i.getStringExtra("pose")) {
+                        "start" -> { panelW = PANEL_W0; panelH = PANEL_W0 * DASH_H / DASH_W; panelPos = PANEL_POS; applyPanelTransform() }
+                        "bottle" -> { panelW = PANEL_W_SIDE; panelH = PANEL_W_SIDE * DASH_H / DASH_W; panelPos = PANEL_POS_SIDE; applyPanelTransform() }
+                    }
+                    i.getStringExtra("pose")?.let { Log.i(TAG, "WINDOW_POSE name=$it pos=%.3f,%.3f,%.3f w=%.0f".format(panelPos.x, panelPos.y, panelPos.z, panelW)) }
                     movePanel(i.getFloatExtra("dx", 0f), i.getFloatExtra("dy", 0f))
                     if (i.hasExtra("dz")) { panelPos = Vector3(panelPos.x, panelPos.y, panelPos.z + i.getFloatExtra("dz", 0f)); applyPanelTransform() }
                     if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
@@ -986,7 +997,7 @@ private var inspectCx = Float.NaN
 private var inspectCy = Float.NaN
 private var inspectDist = Float.NaN
 /** Model box height as a fraction of the frame in the inspect view (explode adds a little on top). */
-private const val INSPECT_SPAN = 0.42f
+private const val INSPECT_SPAN = 0.315f  // 25% smaller than 0.42: the bottle sits left of the window with clear room
 /** Widest the model box may be, as a fraction of the frame width; the box reads ~2x the drawn model (r5c stills), so 0.9 draws ~45%. */
 private const val FRAME_MAX_W = 0.9f
 /** Screen row (px) of the model box centre: middle of the clear space under the panels (bottom ~1050 px). */

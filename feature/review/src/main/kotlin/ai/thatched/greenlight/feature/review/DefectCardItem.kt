@@ -19,8 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -29,8 +31,8 @@ private val Brand = BrandTokens.Dark
 /** One small "AI-generated" tag; every AI line on screen carries it. */
 @Composable
 private fun AiBadge() {
-    Box(Modifier.background(Color(Brand.highlight), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-        BasicText("AI-generated", style = TextStyle(Color(Brand.bg), 21.sp))
+    Box(Modifier.background(Color(Brand.highlight), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp)) {
+        BasicText("AI-generated", style = TextStyle(Color(Brand.bg), 16.sp))
     }
 }
 
@@ -51,7 +53,7 @@ fun DefectCardItem(
         Modifier.padding(top = 4.dp).fillMaxWidth()  // fills the panel column; a fixed 560dp overflowed the 420dp panel
             .background(Color(if (selected) Brand.surface else Brand.bg), RoundedCornerShape(12.dp))
             .pointerInput(finding) { detectTapGestures { onSelect() } }
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -59,18 +61,19 @@ fun DefectCardItem(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(
                     "${prettyPartName(finding.part)}" + (if (finding.partKnown) "" else " (not in model)") + "  ·  ${finding.severity}",
-                    style = TextStyle(Color(if (selected) Brand.accent else Brand.ink), 21.sp)
+                    style = TextStyle(Color(if (selected) Brand.accent else Brand.ink), 18.sp)
                 )
             }
-            BasicText(if (finding.part.isEmpty()) finding.issue else finding.issue.replace(finding.part, prettyPartName(finding.part)), Modifier.padding(top = 2.dp), style = TextStyle(Color(Brand.muted), 21.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            // Full sentence, wrapped: coordinate brackets dropped and raw part ids shown by their names, never cut short.
+            BasicText(shortIssue(finding.issue), Modifier.padding(top = 2.dp), style = TextStyle(Color(Brand.muted), 18.sp))
         }
         Box(
             Modifier.padding(start = 10.dp).then(keepModifier)
                 .background(Color(if (kept) Brand.accent else Brand.line), RoundedCornerShape(10.dp))
                 .pointerInput(finding) { detectTapGestures { if (!kept) onKeep() } }
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
-            BasicText(if (kept) "Kept" else "Keep", style = TextStyle(Color(if (kept) Brand.bg else Brand.ink), 21.sp))
+            BasicText(if (kept) "Kept" else "Keep", style = TextStyle(Color(if (kept) Brand.bg else Brand.ink), 18.sp))
         }
     }
 }
@@ -84,19 +87,39 @@ fun AiReviewCards(
     onKeep: (Int) -> Unit,
     keepModifier: (Int) -> Modifier = { Modifier }
 ) {
-    Column(Modifier.padding(top = 8.dp)) {
+    Column(Modifier.padding(top = 4.dp)) {
         BasicText(
-            "AI review (${review.source}): proposals, keep only what you agree with",
-            style = TextStyle(Color(Brand.muted), 21.sp)
+            "Proposals from ${review.source}. Keep only what you agree with.",
+            style = TextStyle(Color(Brand.muted), 16.sp)
         )
         review.findings.forEachIndexed { i, f ->
             DefectCardItem(f, f.part == selectedPart, { onSelect(i) }, { onKeep(i) }, keepModifier(i))
         }
-        for ((title, text) in listOf("Scale" to review.scale, "Licence" to review.licence)) {
-            Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                AiBadge()
-                BasicText("  $title: ${text.substringBefore(" (")}", style = TextStyle(Color(Brand.ink), 21.sp))
+        // Scale check and licence share one badged card; each line leads with its title so nothing needs its own row.
+        Column(
+            Modifier.padding(top = 6.dp).fillMaxWidth()
+                .background(Color(Brand.bg), RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 6.dp)
+        ) {
+            AiBadge()
+            for ((title, text) in listOf("Scale" to review.scale, "Licence" to review.licence)) {
+                BasicText(
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(Color(Brand.ink))) { append("$title  ") }
+                        append(shortIssue(text))
+                    },
+                    Modifier.padding(top = 2.dp),
+                    style = TextStyle(Color(Brand.muted), 18.sp)
+                )
             }
         }
     }
 }
+
+private val bracket = Regex("""\s*\([^)]*\)""")
+private val partId = Regex("""\b[A-Z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b""")
+
+/** AI text for a small card: bracketed coordinates removed, part ids such as Mount_Bracket shown as names. */
+fun shortIssue(text: String): String =
+    text.replace(bracket, "").replace(partId) { prettyPartName(it.value) }.trim()
+
