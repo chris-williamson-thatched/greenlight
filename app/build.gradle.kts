@@ -16,12 +16,16 @@ android {
         versionName = "1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        // Film capture only (-PfilmCapture): plain http to the local Worker at 10.0.2.2; store builds keep cleartext off.
+        manifestPlaceholders["filmCleartext"] = providers.gradleProperty("filmCapture").isPresent.toString()
         ndk { abiFilters.add("arm64-v8a") }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Film capture only (-PfilmCapture): same release code, debuggable so the DEBUG_* capture hooks answer.
+            isDebuggable = providers.gradleProperty("filmCapture").isPresent
             // Test builds only: signed with the local debug key so T1 can install a release APK.
             // A store build swaps in an upload key kept outside git.
             signingConfig = signingConfigs.getByName("debug")

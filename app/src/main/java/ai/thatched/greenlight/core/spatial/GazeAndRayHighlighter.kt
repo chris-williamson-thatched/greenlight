@@ -37,6 +37,7 @@ class GazeAndRayHighlighter {
     private val index = HashMap<Entity, Int>()
     // Per-part tint (revision diff) painted under hover and select; null = the part's own materials.
     private val tints = ArrayList<Material?>()
+    private val keeps = ArrayList<Int>()
     // Parts from [adopt] (removed-part ghosts) sit after this index.
     private var ownCount = 0
 
@@ -60,7 +61,7 @@ class GazeAndRayHighlighter {
     }
 
     private fun drop() {
-        parts.clear(); labels.clear(); arrays.clear(); originals.clear(); index.clear(); tints.clear()
+        parts.clear(); labels.clear(); arrays.clear(); originals.clear(); index.clear(); tints.clear(); keeps.clear()
         hovered = -1; selected = -1; ownCount = 0
     }
 
@@ -128,7 +129,7 @@ class GazeAndRayHighlighter {
         if (selected >= ownCount) selected = -1
         while (parts.size > ownCount) {
             val i = parts.size - 1
-            index.remove(parts[i]); parts.removeAt(i); labels.removeAt(i); arrays.removeAt(i); originals.removeAt(i); tints.removeAt(i)
+            index.remove(parts[i]); parts.removeAt(i); labels.removeAt(i); arrays.removeAt(i); originals.removeAt(i); tints.removeAt(i); keeps.removeAt(i)
         }
     }
 
@@ -152,7 +153,7 @@ class GazeAndRayHighlighter {
             hovered -> hoverMat
             else -> tints[i]
         }
-        for (k in orig.indices) arr.set(k, swap ?: orig[k] ?: continue)
+        for (k in orig.indices) arr.set(k, (if (k == keeps[i]) null else swap) ?: orig[k] ?: continue)
     }
 
     private fun restoreAll() {
@@ -182,6 +183,8 @@ class GazeAndRayHighlighter {
         arrays += arr
         originals += Array(arr.size) { k -> arr.get(k)?.also { m -> runCatching { m.toGlobal() } } }
         tints += null
+        // the bracket's last primitive is the red clash-overlap fill: it keeps its colour under hover/select
+        keeps += if (label.startsWith("Mount_Bracket") && arr.size > 1) arr.size - 1 else -1
     }
 
     // Mesh nodes exported without a name take the closest named parent's name.

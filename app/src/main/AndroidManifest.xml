@@ -7,6 +7,7 @@
 
     <application
         android:name=".platform.SpatialApplication"
+        android:usesCleartextTraffic="${filmCleartext}"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_spatial_launcher"
@@ -69,6 +70,7 @@
 
         <meta-data android:name="icon.3d.list" android:resource="@array/icon_3d_list" />
         <meta-data android:name="icon.sdf.list" android:resource="@array/icon_sdf_list" />
+        <meta-data android:name="pico.spatial.use_experimental_api" android:value="1" />
     </application>
 
 </manifest>

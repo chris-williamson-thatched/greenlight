@@ -7,6 +7,7 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Trace
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import com.pico.spatial.core.coordinate.SpatialCoordinateSpaceConverter
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
@@ -71,7 +72,12 @@ import com.pico.spatial.core.annotation.ExperimentalSpatialApi
 import com.pico.spatial.core.ecs.Entity
 import com.pico.spatial.core.ecs.ModelComponent
 import com.pico.spatial.core.ecs.PortalComponent
+import com.pico.spatial.core.ecs.portal.PortalBackgroundMode
+import com.pico.spatial.core.math.Color3
 import com.pico.spatial.core.ecs.PortalWorldComponent
+import com.pico.spatial.core.ecs.DirectionalLightComponent
+import com.pico.spatial.core.ecs.PointLightComponent
+import com.pico.spatial.core.ecs.EnvironmentLightingSettingsComponent
 import com.pico.spatial.core.ecs.TransformComponent
 import com.pico.spatial.core.ecs.resource.MeshResource
 import com.pico.spatial.core.ecs.resource.PortalMaterial
@@ -93,8 +99,8 @@ import kotlinx.coroutines.launch
 internal const val TAG = "Greenlight"
 
 /** Section plane travel (portal-relative metres) shared by the handle and the slider. */
-private const val PLANE_MIN = -0.4f
-private const val PLANE_MAX = 0.4f
+private const val PLANE_MIN = -0.7f
+private const val PLANE_MAX = 0.7f
 private val PORTAL_POS = Vector3(0f, 1.2f, -0.9f)
 // x -0.15: taps right of ~79% of the view raise no event (round 4), so keep the model's right corner left of it.
 private val MODEL_POS = Vector3(-0.15f, 0.75f, -1.5f)
@@ -110,15 +116,15 @@ private val PANEL_POS = Vector3(0f, 1.85f, -0.75f)
 private const val PANEL_H0 = 600f
 private const val PANEL_ID = "review.controls"
 // Upper left, clear of the model (owner-M2: it covered it). The emulator view is ~0.7 m wide here, so 1.0-1.5 m spacing would put it off screen.
-private val GALLERY_POS = Vector3(-0.29f, 1.8f, -0.7f)
+private val GALLERY_POS = Vector3(-0.245f, 1.78f, -0.7f)
 private const val GALLERY_YAW = 0f
 /** Backdrop and floor (children of the portal world, no colliders): token colours instead of the black void. */
-private val BACKDROP_POS = Vector3(-0.1f, 1.2f, -2.6f)
-private const val BACKDROP_W = 3.6f
-private const val BACKDROP_H = 1.8f
-private val FLOOR_POS = Vector3(-0.1f, 0.45f, -1.6f)
-private const val FLOOR_W = 3.6f
-private const val FLOOR_D = 2.2f
+private val BACKDROP_POS = Vector3(0f, 1.5f, -2.6f)
+private const val BACKDROP_W = 5.2f
+private const val BACKDROP_H = 3.0f
+private val FLOOR_POS = Vector3(0f, 0.45f, -1.1f)
+private const val FLOOR_W = 5.2f
+private const val FLOOR_D = 3.2f
 private val BUNDLED = listOf(
     BundledModel("AntiqueCamera.glb", "Antique camera", "Maximillan Kamps / UX3D"),
     BundledModel("Lantern.glb", "Lantern", "sbtron / Microsoft"),
@@ -550,7 +556,13 @@ fun HomeStage() {
                     // bottom of the attachment, so it never floats apart from the window.
                     Box(Modifier.fillMaxWidth()) {
                     Box(
-                        Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(end = 8.dp).size(30.dp).background(Color(BrandTokens.Dark.line))
+                        Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(end = 8.dp).size(30.dp)
+                            .drawBehind {
+                                // Two short diagonal grip strokes in the corner, not a filled square.
+                                val c = Color(BrandTokens.Dark.muted); val w = 2.dp.toPx(); val e = size.width - 4.dp.toPx(); val b = size.height - 4.dp.toPx()
+                                drawLine(c, androidx.compose.ui.geometry.Offset(e - 14.dp.toPx(), b), androidx.compose.ui.geometry.Offset(e, b - 14.dp.toPx()), w)
+                                drawLine(c, androidx.compose.ui.geometry.Offset(e - 7.dp.toPx(), b), androidx.compose.ui.geometry.Offset(e, b - 7.dp.toPx()), w)
+                            }
                             .onGloballyPositioned { c -> if (debug) { val o = c.positionInRoot(); Log.i(TAG, "SLIDER_BOUNDS name=corner l=%.1f t=%.1f r=%.1f b=%.1f".format(o.x, o.y, o.x + c.size.width, o.y + c.size.height)) } }
                             .pointerInput(Unit) {
                                 var acc = androidx.compose.ui.geometry.Offset.Zero
@@ -601,16 +613,42 @@ fun HomeStage() {
                 components.set(TransformComponent().apply { setPosition(pos); setEulerAngles(EulerAngles(pitch, 0f, 0f)) })
                 enabled = true
             }
-            val backdrop = flat(BACKDROP_W, BACKDROP_H, BrandTokens.Dark.surface, BACKDROP_POS, 0f)
-            val floor = flat(FLOOR_W, FLOOR_D, BrandTokens.Dark.line, FLOOR_POS, -90f)
-            world.addChild(backdrop)
-            world.addChild(floor)
+            // Room view (default): the portal shows the real room (passthrough) behind the model.
+            // stage-room.txt "0" brings back the calm dark studio (BRAND.lock Dark.bg / Dark.surface).
+            val roomView = readExtra(ctx, "stage-room.txt") != "0"
+            if (!roomView) {
+                world.addChild(flat(BACKDROP_W, BACKDROP_H, BrandTokens.Dark.bg, BACKDROP_POS, 0f))
+                world.addChild(flat(FLOOR_W, FLOOR_D, BrandTokens.Dark.surface, FLOOR_POS, -90f))
+            }
+            // Studio light: warm-neutral key, cool fill, soft rim point light, raised environment light.
+            // stage-light.txt "key fill rim env" overrides the intensities.
+            val lv = readExtra(ctx, "stage-light.txt")?.trim()?.split(Regex("\\s+"))?.mapNotNull { it.toFloatOrNull() }.orEmpty()
+            fun lvl(i: Int, d: Float) = lv.getOrNull(i) ?: d
+            fun dirLight(c: Color4, k: Float, pitch: Float, yaw: Float) = Entity().apply {
+                components.set(DirectionalLightComponent(c, k))
+                components.set(TransformComponent().apply { setPosition(MODEL_POS); setEulerAngles(EulerAngles(pitch, yaw, 0f)) })
+                enabled = true
+            }
+            world.addChild(dirLight(Color4(1f, 0.97f, 0.92f, 1f), lvl(0, 12f), -40f, -35f))
+            world.addChild(dirLight(Color4(0.88f, 0.94f, 1f, 1f), lvl(1, 4f), -15f, 50f))
+            world.addChild(
+                Entity().apply {
+                    components.set(PointLightComponent(Color4(1f, 1f, 1f, 1f), lvl(2, 5f), 3f))
+                    components.set(TransformComponent().apply { setPosition(Vector3(MODEL_POS.x, MODEL_POS.y + 0.9f, MODEL_POS.z - 0.6f)) })
+                    enabled = true
+                }
+            )
+            world.components.set(EnvironmentLightingSettingsComponent(lvl(3, 3f)))
+            Log.i(TAG, "STAGE_LIGHT room=$roomView key=${lvl(0, 12f)} fill=${lvl(1, 4f)} rim=${lvl(2, 5f)} env=${lvl(3, 3f)}")
 
             val portal =
                 Entity().apply {
                     components.set(ModelComponent(MeshResource.createPlane(1.4f, 1.4f, 0.05f), PortalMaterial()))
                     components.set(TransformComponent().apply { setPosition(PORTAL_POS) })
-                    components.set(PortalComponent(world, true, true, true, true))
+                    // Solid brand background: the section plane clips the backdrop geometry, never this colour (no black void).
+                    val bg = BrandTokens.Dark.bg
+                    val bgColor = Color3(((bg shr 16) and 0xFF) / 255f, ((bg shr 8) and 0xFF) / 255f, (bg and 0xFF) / 255f)
+                    components.set(PortalComponent(world, true, true, true, true, bgColor, if (roomView) PortalBackgroundMode.PASSTHROUGH else PortalBackgroundMode.SOLID_COLOR))
                 }
             portal.enabled = true
             content.addEntity(portal)
@@ -807,10 +845,11 @@ fun HomeStage() {
                 val r = open(f, name = f.nameWithoutExtension)
                 if (r == null) false else { placeParts(r.first, r.second, null); true }
             }
+            val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
             stage.openBundled = { id ->
                 val f = File(ctx.getExternalFilesDir(null), "gallery/$id")
                 withContext(Dispatchers.IO) {
-                    if (!f.isFile) {
+                    if (!f.isFile || f.lastModified() < installed) {  // re-copy after an app update, else an older cached asset outlives the APK
                         f.parentFile?.mkdirs()
                         ctx.assets.open("gallery/$id").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
                     }
@@ -825,7 +864,7 @@ fun HomeStage() {
                 (if (id.startsWith(RAW)) Revision.of(id.removePrefix(RAW)) else Revision.previousOf(id))?.let { prev ->
                     val f = File(ctx.getExternalFilesDir(null), "gallery/${prev.file}")
                     withContext(Dispatchers.IO) {
-                        if (!f.isFile) {
+                        if (!f.isFile || f.lastModified() < installed) {  // re-copy after an app update, else an older cached asset outlives the APK
                             f.parentFile?.mkdirs()
                             ctx.assets.open("gallery/${prev.file}").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
                         }
@@ -1074,7 +1113,7 @@ private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float
 }
 
 private object PanelLayout {
-    var w = 420f
+    var w = 480f
     var h = PANEL_H0
     var pos = PANEL_POS
 }

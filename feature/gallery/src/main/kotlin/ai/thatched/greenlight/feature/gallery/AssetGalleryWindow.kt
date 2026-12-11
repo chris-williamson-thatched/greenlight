@@ -58,12 +58,12 @@ fun AssetGalleryWindow(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Gallery", Modifier.weight(1f), style = TextStyle(Ink, 22.sp, FontWeight.SemiBold))
+            BasicText("Gallery", Modifier.weight(1f), style = TextStyle(Ink, 26.sp, FontWeight.SemiBold))
             GalleryText.badge(state)?.let { LoadBadge(it) }
         }
         BasicText(
             GalleryText.status(state),
-            style = TextStyle(if (state is LoadState.Failed) Error else Muted, 15.sp)
+            style = TextStyle(if (state is LoadState.Failed) Error else Muted, 21.sp)
         )
         ProgressBar(GalleryText.progress(state))
         models.forEach { m -> ModelRow(m, m.id == openId, onOpen) }
@@ -79,7 +79,7 @@ private fun ModelRow(model: BundledModel, open: Boolean, onOpen: (BundledModel) 
             .pointerInput(model.id) { detectTapGestures { onOpen(model) } }
             .padding(horizontal = 12.dp, vertical = 5.dp)
     ) {
-        BasicText(model.title, style = TextStyle(if (open) Accent else Ink, 16.sp, FontWeight.SemiBold))
-        BasicText("CC0 · ${model.credit}", style = TextStyle(Muted, 12.sp))
+        BasicText(model.title, style = TextStyle(if (open) Accent else Ink, 21.sp, FontWeight.SemiBold))
+        BasicText("CC0 model", style = TextStyle(Muted, 21.sp))
     }
 }

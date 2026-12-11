@@ -50,12 +50,12 @@ fun GalleryWindow(state: LoadState, recent: List<AssetInfo>, onOpen: (AssetInfo)
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Models", Modifier.weight(1f), style = TextStyle(Ink, 22.sp, FontWeight.SemiBold))
+            BasicText("Models", Modifier.weight(1f), style = TextStyle(Ink, 26.sp, FontWeight.SemiBold))
             GalleryText.badge(state)?.let { LoadBadge(it) }
         }
         BasicText(
             GalleryText.status(state),
-            style = TextStyle(if (state is LoadState.Failed) Error else Muted, 15.sp)
+            style = TextStyle(if (state is LoadState.Failed) Error else Muted, 21.sp)
         )
         ProgressBar(GalleryText.progress(state))
         recent.take(MAX_ROWS).forEach { asset -> AssetRow(asset, onOpen) }
@@ -71,7 +71,7 @@ internal fun LoadBadge(badge: Badge) {
     ) {
         BasicText(
             badge.text,
-            style = TextStyle(if (badge.warm) OnAccent else Ink, 16.sp, FontWeight.SemiBold)
+            style = TextStyle(if (badge.warm) OnAccent else Ink, 21.sp, FontWeight.SemiBold)
         )
     }
 }
@@ -102,8 +102,8 @@ private fun AssetRow(asset: AssetInfo, onOpen: (AssetInfo) -> Unit) {
             .pointerInput(asset.sha256) { detectTapGestures { onOpen(asset) } }
             .padding(horizontal = 12.dp, vertical = 8.dp)
     ) {
-        BasicText(GalleryText.row(asset), style = TextStyle(Ink, 15.sp))
-        BasicText(GalleryText.times(asset), style = TextStyle(Muted, 13.sp))
+        BasicText(GalleryText.row(asset), style = TextStyle(Ink, 21.sp))
+        BasicText(GalleryText.times(asset), style = TextStyle(Muted, 21.sp))
     }
 }
 

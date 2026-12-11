@@ -35,7 +35,7 @@ fun StampConfirmBanner(
 ) {
     if (stampedLabel != null) {
         Box(Modifier.background(Color(Brand.accent), RoundedCornerShape(14.dp)).padding(horizontal = 18.dp, vertical = 8.dp)) {
-            BasicText(stampedLabel, style = TextStyle(Color(Brand.bg), 26.sp))
+            BasicText(stampedLabel, style = TextStyle(Color(Brand.bg), 30.sp))
         }
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -45,7 +45,7 @@ fun StampConfirmBanner(
                 .pointerInput(Unit) { detectTapGestures(onPress = { onPress(); tryAwaitRelease(); onRelease() }) }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            BasicText(if (armed) "Release, then confirm" else "Hold to greenlight", style = TextStyle(Color(Brand.ink), 16.sp))
+            BasicText(if (armed) "Release, then confirm" else "Hold to greenlight", style = TextStyle(Color(Brand.ink), 21.sp))
         }
         Box(
             Modifier.padding(start = 14.dp).then(confirmModifier)
@@ -53,7 +53,7 @@ fun StampConfirmBanner(
                 .pointerInput(Unit) { detectTapGestures { onConfirm() } }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            BasicText("Confirm", style = TextStyle(Color(if (armed) Brand.bg else Brand.muted), 16.sp))
+            BasicText("Confirm", style = TextStyle(Color(if (armed) Brand.bg else Brand.muted), 21.sp))
         }
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -29,7 +30,7 @@ private val Brand = BrandTokens.Dark
 @Composable
 private fun AiBadge() {
     Box(Modifier.background(Color(Brand.highlight), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp)) {
-        BasicText("AI-generated", style = TextStyle(Color(Brand.bg), 11.sp))
+        BasicText("AI-generated", style = TextStyle(Color(Brand.bg), 21.sp))
     }
 }
 
@@ -47,21 +48,21 @@ fun DefectCardItem(
 ) {
     val kept = finding.state == AiFindingState.Kept
     Row(
-        Modifier.padding(top = 4.dp).width(560.dp)
+        Modifier.padding(top = 4.dp).fillMaxWidth()  // fills the panel column; a fixed 560dp overflowed the 420dp panel
             .background(Color(if (selected) Brand.surface else Brand.bg), RoundedCornerShape(12.dp))
             .pointerInput(finding) { detectTapGestures { onSelect() } }
             .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
+            AiBadge()  // tag on its own line so the part name keeps the full width
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AiBadge()
                 BasicText(
-                    "  ${finding.part}" + (if (finding.partKnown) "" else " (not in model)") + "  ·  ${finding.severity}",
-                    style = TextStyle(Color(if (selected) Brand.accent else Brand.ink), 15.sp)
+                    "${prettyPartName(finding.part)}" + (if (finding.partKnown) "" else " (not in model)") + "  ·  ${finding.severity}",
+                    style = TextStyle(Color(if (selected) Brand.accent else Brand.ink), 21.sp)
                 )
             }
-            BasicText(finding.issue, Modifier.padding(top = 2.dp), style = TextStyle(Color(Brand.muted), 13.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            BasicText(if (finding.part.isEmpty()) finding.issue else finding.issue.replace(finding.part, prettyPartName(finding.part)), Modifier.padding(top = 2.dp), style = TextStyle(Color(Brand.muted), 21.sp), maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Box(
             Modifier.padding(start = 10.dp).then(keepModifier)
@@ -69,7 +70,7 @@ fun DefectCardItem(
                 .pointerInput(finding) { detectTapGestures { if (!kept) onKeep() } }
                 .padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
-            BasicText(if (kept) "Kept" else "Keep", style = TextStyle(Color(if (kept) Brand.bg else Brand.ink), 14.sp))
+            BasicText(if (kept) "Kept" else "Keep", style = TextStyle(Color(if (kept) Brand.bg else Brand.ink), 21.sp))
         }
     }
 }
@@ -86,7 +87,7 @@ fun AiReviewCards(
     Column(Modifier.padding(top = 8.dp)) {
         BasicText(
             "AI review (${review.source}): proposals, keep only what you agree with",
-            style = TextStyle(Color(Brand.muted), 13.sp)
+            style = TextStyle(Color(Brand.muted), 21.sp)
         )
         review.findings.forEachIndexed { i, f ->
             DefectCardItem(f, f.part == selectedPart, { onSelect(i) }, { onKeep(i) }, keepModifier(i))
@@ -94,7 +95,7 @@ fun AiReviewCards(
         for ((title, text) in listOf("Scale" to review.scale, "Licence" to review.licence)) {
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 AiBadge()
-                BasicText("  $title: $text", style = TextStyle(Color(Brand.ink), 13.sp))
+                BasicText("  $title: ${text.substringBefore(" (")}", style = TextStyle(Color(Brand.ink), 21.sp))
             }
         }
     }

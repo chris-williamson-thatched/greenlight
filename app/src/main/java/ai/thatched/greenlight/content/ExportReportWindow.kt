@@ -36,9 +36,9 @@ fun ExportReportWindow(count: Int, status: String, onExport: () -> Unit, buttonM
                 .pointerInput(Unit) { detectTapGestures { onExport() } }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            BasicText("Export $count issue${if (count == 1) "" else "s"}", style = TextStyle(Color(if (count > 0) Brand.bg else Brand.muted), 16.sp))
+            BasicText("Export $count issue${if (count == 1) "" else "s"}", style = TextStyle(Color(if (count > 0) Brand.bg else Brand.muted), 21.sp))
         }
-        BasicText(status, style = TextStyle(Color(Brand.muted), 14.sp), modifier = Modifier.padding(start = 14.dp))
+        BasicText(status, style = TextStyle(Color(Brand.muted), 21.sp), modifier = Modifier.padding(start = 14.dp))
     }
 }
 

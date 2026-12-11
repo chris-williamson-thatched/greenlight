@@ -98,25 +98,25 @@ fun ReviewControlWindow(
             .padding(horizontal = 20.dp, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Section $planeLabel", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(118.dp))
-            FractionSlider(planeFraction, onPlaneFraction, Modifier.width(190.dp).then(bounds("section")))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            BasicText("Section $planeLabel", style = TextStyle(Ink, 21.sp), modifier = Modifier.width(150.dp))
+            FractionSlider(planeFraction, onPlaneFraction, Modifier.weight(1f).then(bounds("section")))  // fills what the label and Flip leave, so Flip never wraps
             Box(
                 Modifier.padding(start = 14.dp)
                     .background(if (flipped) Accent else Track, RoundedCornerShape(12.dp))
                     .pointerInput(Unit) { detectTapGestures { onFlip() } }
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
-                BasicText("Flip", style = TextStyle(if (flipped) OnAccent else Ink, 16.sp))
+                BasicText("Flip", style = TextStyle(if (flipped) OnAccent else Ink, 21.sp))
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Explode ${"%.2f".format(explode)}", style = TextStyle(Ink, 16.sp), modifier = Modifier.width(118.dp))
+            BasicText("Explode ${"%.2f".format(explode)}", style = TextStyle(Ink, 21.sp), modifier = Modifier.width(150.dp))
             FractionSlider(explode, onExplode, Modifier.width(190.dp).then(bounds("explode")))
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            BasicText("Part", style = TextStyle(Muted, 16.sp), modifier = Modifier.width(118.dp))
-            BasicText(selectedLabel.ifEmpty { "point at a part" }, style = TextStyle(if (selectedLabel.isEmpty()) Muted else Highlight, 18.sp))
+            BasicText("Part", style = TextStyle(Muted, 21.sp), modifier = Modifier.width(150.dp))
+            BasicText(prettyPartName(selectedLabel).ifEmpty { "point at a part" }, style = TextStyle(if (selectedLabel.isEmpty()) Muted else Highlight, 22.sp))
         }
         if (canCompare) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -126,7 +126,7 @@ fun ReviewControlWindow(
                         .pointerInput(Unit) { detectTapGestures { onCompare() } }
                         .padding(horizontal = 14.dp, vertical = 8.dp)
                 ) {
-                    BasicText("Compare v1", style = TextStyle(if (compareOn) OnAccent else Ink, 16.sp))
+                    BasicText("Compare v1", style = TextStyle(if (compareOn) OnAccent else Ink, 21.sp))
                 }
             }
             // Own row, one line each: beside the button the three labels wrapped mid-word (owner-M6).
@@ -136,7 +136,7 @@ fun ReviewControlWindow(
                 Legend(Removed, "Removed ${diffCounts.third}")
             }
         }
-        BasicText(measureLabel, style = TextStyle(Accent, 26.sp))
+        BasicText(measureLabel, style = TextStyle(Accent, 30.sp))
         extra?.invoke(::bounds)
     }
 }
@@ -144,7 +144,7 @@ fun ReviewControlWindow(
 @Composable
 private fun Legend(c: Color, text: String) {
     Box(Modifier.padding(end = 6.dp).size(14.dp).background(c, RoundedCornerShape(3.dp)))
-    BasicText(text, Modifier.padding(end = 14.dp), style = TextStyle(Ink, 15.sp), maxLines = 1, softWrap = false)
+    BasicText(text, Modifier.padding(end = 14.dp), style = TextStyle(Ink, 21.sp), maxLines = 1, softWrap = false)
 }
 
 /** A track you tap or drag; reports the touch x as a 0..1 fraction. */
@@ -168,4 +168,10 @@ private fun FractionSlider(value: Float, onValue: (Float) -> Unit, modifier: Mod
                 .background(Accent, RoundedCornerShape(12.dp))
         )
     }
+}
+
+/** On-screen part name from a raw model node name: "Mount_Bracket" -> "Mount bracket". Matching keeps the raw name. */
+internal fun prettyPartName(raw: String): String {
+    val words = raw.replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
+    return words.mapIndexed { i, w -> if (i == 0) w.replaceFirstChar { it.uppercase() } else if (w.length > 1 && w.all { it.isUpperCase() || it.isDigit() }) w else w.lowercase() }.joinToString(" ")
 }
