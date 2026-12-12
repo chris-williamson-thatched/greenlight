@@ -106,4 +106,7 @@ See `agent-logs/README.md`.
 
 ## AI tools used
 
-Claude (Anthropic) models wrote and reviewed the code through Claude Code; the in-app review cards call a Claude model through the Worker. Text-model critics from other vendors (Ergo, Kimi) scored mock entries during development.
+- Claude Code (Anthropic) running Claude Opus and Claude Sonnet models wrote, tested and reviewed the code, tests and docs; a separate Claude judge agent checked each milestone.
+- PICO CLI (`pico-cli`) installed, launched and drove the app on the emulator for tests, screenshots and the film capture.
+- The in-app review cards call Claude Opus 5.5 (`claude-opus-5-5`) through the Worker; offline mode replays recorded replies.
+- Text models from other vendors (Amazon Ergo, Moonshot Kimi) scored mock entries during development; they wrote no code.
