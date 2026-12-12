@@ -19,6 +19,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -71,6 +75,7 @@ fun DefectCardItem(
             Modifier.padding(start = 10.dp).then(keepModifier)
                 .background(Color(if (kept) Brand.accent else Brand.line), RoundedCornerShape(10.dp))
                 .pointerInput(finding) { detectTapGestures { if (!kept) onKeep() } }
+                .semantics(mergeDescendants = true) { role = Role.Button; onClick { if (!kept) onKeep(); true } }
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             BasicText(if (kept) "Kept" else "Keep", style = TextStyle(Color(if (kept) Brand.bg else Brand.ink), 18.sp))

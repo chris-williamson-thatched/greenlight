@@ -222,6 +222,7 @@ object M4Session {
             },
             onRelease = { recognizer.release(SystemClock.uptimeMillis()); sync() },
             onConfirm = { review?.let { recognizer.confirm(it, System.currentTimeMillis()) }; sync() },
+            onHoldAction = { SystemClock.uptimeMillis().let { recognizer.press(it); recognizer.release(it + 600) }; sync() },
             holdModifier = bounds("stamp"),
             confirmModifier = bounds("confirm")
         )

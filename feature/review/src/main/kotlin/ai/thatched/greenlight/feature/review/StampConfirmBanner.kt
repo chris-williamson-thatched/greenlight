@@ -13,6 +13,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -30,6 +34,8 @@ fun StampConfirmBanner(
     onPress: () -> Unit,
     onRelease: () -> Unit,
     onConfirm: () -> Unit,
+    /** Accessibility click on the hold button: a full hold in one step (Confirm is still required). */
+    onHoldAction: () -> Unit = {},
     holdModifier: Modifier = Modifier,
     confirmModifier: Modifier = Modifier
 ) {
@@ -43,6 +49,7 @@ fun StampConfirmBanner(
             holdModifier
                 .background(Color(if (armed) Brand.highlight else Brand.line), RoundedCornerShape(12.dp))
                 .pointerInput(Unit) { detectTapGestures(onPress = { onPress(); tryAwaitRelease(); onRelease() }) }
+                .semantics(mergeDescendants = true) { role = Role.Button; onClick { onHoldAction(); true } }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             BasicText(if (armed) "Release, then confirm" else "Hold to greenlight", style = TextStyle(Color(Brand.ink), 21.sp), maxLines = 1, softWrap = false)
@@ -51,6 +58,7 @@ fun StampConfirmBanner(
             Modifier.padding(start = 10.dp).then(confirmModifier)
                 .background(Color(if (armed) Brand.accent else Brand.surface), RoundedCornerShape(12.dp))
                 .pointerInput(Unit) { detectTapGestures { onConfirm() } }
+                .semantics(mergeDescendants = true) { role = Role.Button; onClick { onConfirm(); true } }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             BasicText("Confirm", style = TextStyle(Color(if (armed) Brand.bg else Brand.muted), 21.sp), maxLines = 1, softWrap = false)
