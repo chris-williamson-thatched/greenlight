@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -131,8 +132,14 @@ private val BUNDLED = listOf(
     BundledModel("FilterBottle.glb", "Filter bottle", "Microsoft (base) / Thatched, CC0-1.0"),
     BundledModel("diff-v2.glb", "Filter bottle rev 2", "Microsoft (base) / Thatched, CC0-1.0")
 )
-/** Largest extent (m) a gallery model is scaled down to. */
-private const val GALLERY_FIT = 0.8f
+/**
+ * Film lock (wide2 F1/F2): every model's box bottom-centre sits on this one world point, yaw 30, no tilt, for the
+ * whole session. Left of the side-pose window and fully inside the 16:9 film crop; no re-fit, no drift.
+ */
+private val ANCHOR = Vector3(-0.55f, 0.83f, -1.75f)
+private const val ANCHOR_YAW = 30f
+/** Real-world height (m) for gallery GLBs authored without metre units; every other model is 1:1 (metres). */
+private val TRUE_HEIGHT = mapOf("AntiqueCamera" to 1.10f, "Lantern" to 1.10f)
 private const val WARM_GAP_MS = 1500L
 /** Debug builds only: `adb shell am broadcast -a ai.thatched.greenlight.DEBUG_RESET` (no section, explode 0, reload). */
 const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
@@ -257,16 +264,17 @@ fun HomeStage() {
     var panelEntityRef by remember { mutableStateOf<Entity?>(null) }
     var rootPx by remember { mutableStateOf("0x0") }
     val conf = LocalConfiguration.current
-    val dpPx = density.density
+    // Texture px per dashboard dp: the window renders at DASH_DENSITY x the pixels for the same room size (wide2 F3).
+    val dpPx = density.density * DASH_DENSITY
     // The dashboard texture is laid out once at DASH_W x DASH_H; a resize scales the whole window uniformly.
-    val panel = panelSize(DASH_W.dp, DASH_H.dp)
+    val panel = panelSize((DASH_W * DASH_DENSITY).dp, (DASH_H * DASH_DENSITY).dp)
     var activeRow by remember { mutableStateOf("open") }
     var partLabels by remember { mutableStateOf(emptyList<String>()) }
     fun applyPanelTransform() {
         PanelLayout.w = panelW; PanelLayout.h = panelH; PanelLayout.pos = panelPos
         panelEntityRef?.components?.set(TransformComponent().apply {
             setPosition(panelPos)
-            setScaleVector(Vector3(panelW / DASH_W))
+            setScaleVector(Vector3(panelW / (DASH_W * DASH_DENSITY)))
         })
     }
     fun movePanel(dxM: Float, dyM: Float) {
@@ -537,51 +545,53 @@ fun HomeStage() {
                     val selectPart: (String) -> Unit = { n ->
                         (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let { stage.highlighter.select(it) }
                     }
-                    DashboardWindow(
-                        activeRow = activeRow,
-                        onRow = { dashRow(it, "tap") },
-                        models = BUNDLED,
-                        openId = openId,
-                        loadState = loadState,
-                        onOpen = { m ->
-                            Log.i(TAG, "GALLERY_OPEN id=${m.id}")
-                            openId = m.id
-                            activeRow = "open"
-                            scope.launch { Log.i(TAG, "GALLERY_PLACED id=${m.id} ok=${stage.openBundled?.invoke(m.id)}") }
-                        },
-                        planeFraction = (planeY - PLANE_MIN) / (PLANE_MAX - PLANE_MIN),
-                        onPlaneFraction = { f -> applyPlane(PLANE_MIN + f * (PLANE_MAX - PLANE_MIN), "slider") },
-                        planeLabel = if (sectionOn) "%+.3f m".format(planeY) else "off",
-                        flipped = flipped,
-                        onFlip = {
-                            flipped = !flipped
-                            stage.section?.setFlipped(flipped)
-                            Log.i(TAG, "plane flip=$flipped")
-                        },
-                        explode = explode,
-                        onExplode = { f -> applyExplode(f, "slider") },
-                        measureLabel = measureLabel,
-                        selectedLabel = selectedLabel,
-                        parts = partLabels,
-                        onPart = selectPart,
-                        compareOn = compareOn,
-                        canCompare = openId?.let { Revision.previousOf(it) } != null,
-                        onCompare = { compare(!compareOn) },
-                        diffCounts = diffCounts,
-                        onMove = { acc ->
-                            // Applied once on release: moving mid-drag shifts the bar under the pointer and feeds back.
-                            // Drag px are texture px; the window is scaled by panelW / DASH_W in the room.
-                            val k = panelW / DASH_W
-                            movePanel(acc.x / dpPx / 1000f * k, -acc.y / dpPx / 1000f * k)
-                            Log.i(TAG, "WINDOW_MOVE_END drag=%.0f,%.0fpx pos=$panelPos".format(acc.x, acc.y))
-                        },
-                        onResize = { acc ->
-                            resizePanel(panelW + acc.x / dpPx, panelH + acc.y / dpPx)
-                            Log.i(TAG, "WINDOW_RESIZE_END drag=%.0f,%.0fpx size=${panelW}x$panelH".format(acc.x, acc.y))
-                        },
-                        debugLog = if (debug) { line -> Log.i(TAG, line) } else null,
-                        selectPart = selectPart
-                    )
+                    CompositionLocalProvider(LocalDensity provides Density(density.density * DASH_DENSITY, density.fontScale)) {
+                        DashboardWindow(
+                            activeRow = activeRow,
+                            onRow = { dashRow(it, "tap") },
+                            models = BUNDLED,
+                            openId = openId,
+                            loadState = loadState,
+                            onOpen = { m ->
+                                Log.i(TAG, "GALLERY_OPEN id=${m.id}")
+                                openId = m.id
+                                activeRow = "open"
+                                scope.launch { Log.i(TAG, "GALLERY_PLACED id=${m.id} ok=${stage.openBundled?.invoke(m.id)}") }
+                            },
+                            planeFraction = (planeY - PLANE_MIN) / (PLANE_MAX - PLANE_MIN),
+                            onPlaneFraction = { f -> applyPlane(PLANE_MIN + f * (PLANE_MAX - PLANE_MIN), "slider") },
+                            planeLabel = if (sectionOn) "%+.3f m".format(planeY) else "off",
+                            flipped = flipped,
+                            onFlip = {
+                                flipped = !flipped
+                                stage.section?.setFlipped(flipped)
+                                Log.i(TAG, "plane flip=$flipped")
+                            },
+                            explode = explode,
+                            onExplode = { f -> applyExplode(f, "slider") },
+                            measureLabel = measureLabel,
+                            selectedLabel = selectedLabel,
+                            parts = partLabels,
+                            onPart = selectPart,
+                            compareOn = compareOn,
+                            canCompare = openId?.let { Revision.previousOf(it) } != null,
+                            onCompare = { compare(!compareOn) },
+                            diffCounts = diffCounts,
+                            onMove = { acc ->
+                                // Applied once on release: moving mid-drag shifts the bar under the pointer and feeds back.
+                                // Drag px are texture px; the window is scaled by panelW / DASH_W in the room.
+                                val k = panelW / DASH_W
+                                movePanel(acc.x / dpPx / 1000f * k, -acc.y / dpPx / 1000f * k)
+                                Log.i(TAG, "WINDOW_MOVE_END drag=%.0f,%.0fpx pos=$panelPos".format(acc.x, acc.y))
+                            },
+                            onResize = { acc ->
+                                resizePanel(panelW + acc.x / dpPx, panelH + acc.y / dpPx)
+                                Log.i(TAG, "WINDOW_RESIZE_END drag=%.0f,%.0fpx size=${panelW}x$panelH".format(acc.x, acc.y))
+                            },
+                            debugLog = if (debug) { line -> Log.i(TAG, line) } else null,
+                            selectPart = selectPart
+                        )
+                    }
                 }
             }
         ) { content, attachments ->
@@ -626,7 +636,7 @@ fun HomeStage() {
             world.addChild(
                 Entity().apply {
                     components.set(PointLightComponent(Color4(1f, 1f, 1f, 1f), lvl(2, 5f), 3f))
-                    components.set(TransformComponent().apply { setPosition(Vector3(MODEL_POS.x, MODEL_POS.y + 0.9f, MODEL_POS.z - 0.6f)) })
+                    components.set(TransformComponent().apply { setPosition(Vector3(ANCHOR.x, ANCHOR.y + 1.02f, ANCHOR.z - 0.35f)) })
                     enabled = true
                 }
             )
@@ -681,7 +691,7 @@ fun HomeStage() {
                         stage.measureB = b.max
                     }
                 // Lift and aim from the true bounds: the same pose DEBUG_INSPECT starts from, at the real scale.
-                val wb = frameModel(model, world, MODEL_POS, stage.scale, 0f, 0f)?.also { stage.placePos = it.pos }?.let { it.lo to it.hi }
+                val wb = anchorModel(model, world, stage.scale)?.also { stage.placePos = it.pos }?.let { it.lo to it.hi }
                 if (wb != null) Log.i(TAG, "MODEL_FRAME lo=${wb.first} hi=${wb.second} pos=${stage.placePos}")
                 box = stageBox(wb)
                 if (debug) wb?.let { Log.i(TAG, "STAGE_BOUNDS lo=${it.first} hi=${it.second}") }
@@ -699,7 +709,9 @@ fun HomeStage() {
 
             fun root(model: Entity) {
                 model.setName("model")
-                model.components.set(modelTransform(MODEL_POS.z, stage.scale)); stage.placePos = MODEL_POS
+                model.components.set(TransformComponent().apply {
+                    setPosition(ANCHOR); setScaleVector(Vector3(stage.scale)); setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
+                }); stage.placePos = ANCHOR
                 model.enabled = true
             }
 
@@ -771,11 +783,9 @@ fun HomeStage() {
                     return null
                 }
                 Log.i(TAG, "loaded ${file.name} (${file.length()} bytes) in ${r.loadMs} ms")
-                stage.scale = if (stage.fit > 0f) {
-                    modelBounds(r.value, r.value)?.let { (lo, hi) ->
-                        minOf(1f, stage.fit / maxOf(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z, 1e-3f))
-                    } ?: 1f
-                } else 1f
+                stage.scale = TRUE_HEIGHT[name]?.let { h ->
+                    modelBounds(r.value, r.value)?.let { (lo, hi) -> h / maxOf(hi.y - lo.y, 1e-3f) }
+                } ?: 1f
                 withContext(Dispatchers.Main) { M4Session.begin(r.asset, r.value) }
                 Log.i(TAG, "LOAD_MS name=$name ms=${r.loadMs} warm=${r.warm} tris=${r.asset.metadata.triangleCount}")
                 // Collider shapes for 50k triangles: built one part per main-thread turn (T2: no block > 8 ms).
@@ -837,7 +847,6 @@ fun HomeStage() {
                         ctx.assets.open("gallery/$id").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
                     }
                 }
-                stage.fit = GALLERY_FIT
                 val r = open(f, name = id.removeSuffix(".glb"))
                 if (r == null) false else { placeParts(r.first, r.second, null); true }
             }
@@ -937,22 +946,8 @@ private fun FloatArray.fmt() = "%.0f,%.0f,%.0f,%.0f".format(this[0], this[1], th
 private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Float, pitch: Float, applyPlane: (Float, String) -> Unit, fitCut: Boolean = false, plane: Float = Float.NaN, clearPlane: () -> Unit) {
     val model = model ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-model"); return }
     val world = world ?: return
-    model.components.set(TransformComponent().apply {
-        setPosition(MODEL_POS); setScaleVector(Vector3(scale)); setEulerAngles(EulerAngles(pitch, inspectYaw, 0f))
-    })
-    // Retake 1: bounds read in the same frame lagged the new transform (plane landed near the base). Let it apply.
-    delay(400)
-    // Scale to INSPECT_SPAN x grow of the frame height and lift into the clear space, from the tilted true bounds.
-    // fitCut: frame the part below the cut (from the base to [frac] of the height), not the whole model; with
-    // [plane] set, the model is placed so that cut lands on that portal-relative height.
-    var cut = 1f
-    if (fitCut) modelBounds(model, world)?.let { (lo0, hi0) ->
-        val (ml0, mh0) = modelBounds(model, model)!!
-        val wy0 = world.convertPositionFrom(Vector3((ml0.x + mh0.x) / 2, ml0.y + frac * (mh0.y - ml0.y), (ml0.z + mh0.z) / 2), model).y
-        if (hi0.y > lo0.y) cut = ((wy0 - lo0.y) / (hi0.y - lo0.y)).coerceIn(0.05f, 1f)
-    }
-    val topY = if (fitCut && !plane.isNaN()) PORTAL_POS.y + plane else Float.NaN
-    val f = frameModel(model, world, MODEL_POS, scale, pitch, INSPECT_SPAN * grow, cut, topY) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
+    // wide2 F1: the inspect view keeps the locked anchor pose (true scale, yaw 30, no tilt); grow and pitch are ignored.
+    val f = anchorModel(model, world, scale) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
     val s = f.scale
     delay(400)
     // INSPECT_FRAME and the plane come from the bounds read after the move, not the pre-move ones (round 2 bug).
@@ -1010,40 +1005,22 @@ private val EYE = Vector3(0f, 1.6f, 0f)
 private class Framed(val lo: Vector3, val hi: Vector3, val pos: Vector3, val scale: Float)
 
 /**
- * Lifts and aims [model] from its true world bounds. The model must already carry position [p0], scale [s0] and
- * tilt [pitch] (bounds read with it). With [span] > 0 the scale is changed so the box is that fraction of the
- * frame height (and at most [FRAME_MAX_W] wide); the box centre then goes to x MODEL_POS.x, screen row [FRAME_CY],
- * z MODEL_POS.z, and the model is pushed back until its nearest point sits behind the portal window (the portal
- * clips and blocks taps in front of it; round 4). Scale and move are affine, so the new bounds are exact.
+ * Puts [model] at scale [s0], yaw [ANCHOR_YAW], no tilt, with its world box bottom-centre on [ANCHOR]. Reads the
+ * bounds at that rotation and scale, then translates only, so the pose is the same on every open and every take.
  */
-private fun frameModel(model: Entity, world: Entity, p0: Vector3, s0: Float, pitch: Float, span: Float, cut: Float = 1f, topY: Float = Float.NaN): Framed? {
-    val (lo, hiAll) = modelBounds(model, world) ?: return null
-    // [cut] < 1 frames only the box from the base to that fraction of the height.
-    val hi = Vector3(hiAll.x, lo.y + cut * (hiAll.y - lo.y), hiAll.z)
-    // [topY]: the box sits on row [FIT_BOTTOM] and its distance is chosen so its top (the cut) lands on world height topY.
-    val topRow = FIT_BOTTOM - span * FRAME_H
-    val dz = if (!topY.isNaN() && span > 0f && topRow > FRAME_H / 2f + 1f) (EYE.y - topY) * INSPECT_FOCAL / (topRow - FRAME_H / 2f) else Float.NaN
-    val zc = if (!inspectDist.isNaN()) EYE.z - inspectDist else if (dz > 0f) EYE.z - dz else MODEL_POS.z
-    val rowC = if (!inspectCy.isNaN()) inspectCy else if (dz > 0f) topRow + span * FRAME_H / 2f else FRAME_CY
-    val d = EYE.z - zc
-    var k = 1f
-    if (span > 0f && hi.y > lo.y) {
-        k = span * FRAME_H * d / INSPECT_FOCAL / (hi.y - lo.y)
-        if (hi.x > lo.x) k = minOf(k, FRAME_MAX_W * FRAME_W * d / INSPECT_FOCAL / (hi.x - lo.x))
-    }
-    val cy = EYE.y - (rowC - FRAME_H / 2f) * d / INSPECT_FOCAL
-    var p = Vector3(
-        (if (inspectCx.isNaN()) MODEL_POS.x else EYE.x + (inspectCx - FRAME_W / 2f) * d / INSPECT_FOCAL) - k * ((lo.x + hi.x) / 2f - p0.x),
-        cy - k * ((lo.y + hi.y) / 2f - p0.y),
-        zc - k * ((lo.z + hi.z) / 2f - p0.z)
-    )
-    val over = p.z + k * (hi.z - p0.z) - (PORTAL_POS.z - PORTAL_CLEAR)
-    if (over > 0f) p = Vector3(p.x, p.y, p.z - over)
-    fun moved(v: Vector3) = Vector3(p.x + k * (v.x - p0.x), p.y + k * (v.y - p0.y), p.z + k * (v.z - p0.z))
+private fun anchorModel(model: Entity, world: Entity, s0: Float): Framed? {
     model.components.set(TransformComponent().apply {
-        setPosition(p); setScaleVector(Vector3(s0 * k)); setEulerAngles(EulerAngles(pitch, inspectYaw, 0f))
+        setPosition(ANCHOR); setScaleVector(Vector3(s0)); setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
     })
-    return Framed(moved(lo), moved(hiAll), p, s0 * k)
+    val (lo, hi) = modelBounds(model, world) ?: return null
+    val d = Vector3(ANCHOR.x - (lo.x + hi.x) / 2f, ANCHOR.y - lo.y, ANCHOR.z - (lo.z + hi.z) / 2f)
+    val p = Vector3(ANCHOR.x + d.x, ANCHOR.y + d.y, ANCHOR.z + d.z)
+    model.components.set(TransformComponent().apply {
+        setPosition(p); setScaleVector(Vector3(s0)); setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
+    })
+    fun moved(v: Vector3) = Vector3(v.x + d.x, v.y + d.y, v.z + d.z)
+    Log.i(TAG, "ANCHOR_POSE pos=%.4f,%.4f,%.4f scale=%.5f".format(p.x, p.y, p.z, s0))
+    return Framed(moved(lo), moved(hi), p, s0)
 }
 private const val INSPECT_PITCH = 40f
 /** Emulator frame (px) and focal length (px) for the INSPECT_FRAME projection. */

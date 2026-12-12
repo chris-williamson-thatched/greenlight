@@ -90,6 +90,8 @@ fun AiReviewCards(
     Column(Modifier.padding(top = 4.dp)) {
         BasicText(
             "Proposals from ${review.source}. Keep only what you agree with.",
+            // End inset keeps the line clear of the PICO window orb that sits over the panel's top-right corner.
+            Modifier.padding(end = 104.dp),
             style = TextStyle(Color(Brand.muted), 16.sp)
         )
         review.findings.forEachIndexed { i, f ->

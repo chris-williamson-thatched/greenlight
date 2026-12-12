@@ -69,6 +69,8 @@ val DASH_ROWS = listOf(
 /** Size the dashboard is laid out at (dp = mm at scale 1); a resize scales the whole window. */
 const val DASH_W = 1280f
 const val DASH_H = 720f
+/** Texture px multiplier: the panel is DASH_W x DASH_DENSITY dp wide with the layout drawn at DASH_DENSITY x density (wide2 F3). */
+const val DASH_DENSITY = 1f
 
 /**
  * One window for the whole review: rail (22%), tools (48%), AI findings + verdict + export (30%),
