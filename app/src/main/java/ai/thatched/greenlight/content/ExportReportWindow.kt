@@ -44,6 +44,14 @@ fun ExportReportWindow(count: Int, status: String, onExport: () -> Unit, buttonM
 
 /** Blocking POST of one review to the Worker route; call off the main thread. Returns (http status, issue number or -1). */
 object IssueExporter {
+    /** Writes the issue draft to <external files>/exports/<asset>.md; returns the file. */
+    fun save(ctx: android.content.Context, review: Review): java.io.File {
+        val draft = BuildIssueMarkdown.build(review)
+        val dir = requireNotNull(ctx.getExternalFilesDir("exports")) { "no external files dir" }
+        val text = "# ${draft.title}\n\nLabels: ${draft.labels.joinToString(", ")}\n\n${draft.body}\n"
+        return java.io.File(dir, "${review.asset.name.replace(Regex("[^A-Za-z0-9._-]"), "_")}.md").apply { writeText(text) }
+    }
+
     fun post(endpoint: String, review: Review): Pair<Int, Int> {
         val draft = BuildIssueMarkdown.build(review)
         val verdict = (review.status as? ReviewStatus.Stamped)?.verdict?.label ?: return 0 to -1

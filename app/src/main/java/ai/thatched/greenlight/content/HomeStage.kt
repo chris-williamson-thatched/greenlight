@@ -380,6 +380,13 @@ fun HomeStage() {
             "explode" -> if (explode == 0f) applyExplode(0.5f, "dash")
             "section" -> if (!sectionOn) applyPlane(0f, "dash")
             "compare" -> if (!compareOn && openId?.let { Revision.previousOf(it) } != null) compare(true)
+            "review" -> openId?.let { id ->
+                scope.launch {
+                    M4Session.runReview(ctx, "gallery/$id") { n ->
+                        (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let { stage.highlighter.select(it) }
+                    }
+                }
+            }
         }
         Log.i(TAG, "DASH_ROW name=$name source=$source ok=true")
     }

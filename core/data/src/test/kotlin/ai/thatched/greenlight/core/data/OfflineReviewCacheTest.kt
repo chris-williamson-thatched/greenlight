@@ -26,4 +26,14 @@ class OfflineReviewCacheTest {
         assertNull(cache.get("../escape"))
         assertEquals(0, dir.listFiles()!!.size)
     }
+
+    @Test
+    fun seedNeverOverwritesARealReply() {
+        val cache = OfflineReviewCache(Files.createTempDirectory("cache").toFile())
+        val sha = "b".repeat(64)
+        assertEquals(true, cache.seed(sha, "{\"recorded\":1}"))
+        cache.put(sha, "{\"live\":1}")
+        assertEquals(false, cache.seed(sha, "{\"recorded\":2}"))
+        assertEquals("{\"live\":1}", cache.get(sha))
+    }
 }

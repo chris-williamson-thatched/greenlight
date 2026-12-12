@@ -1,6 +1,7 @@
 package ai.thatched.greenlight.content
 
 import ai.thatched.greenlight.core.data.AiReviewClient
+import ai.thatched.greenlight.core.data.Endpoints
 import ai.thatched.greenlight.core.data.GlbMetadataParser
 import ai.thatched.greenlight.core.data.OfflineReviewCache
 import ai.thatched.greenlight.core.data.Sha256
@@ -23,6 +24,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
 import android.os.SystemClock
+import android.security.NetworkSecurityPolicy
 import android.util.Log
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -113,7 +115,12 @@ object M4Session {
         note(text, NoteSource.Voice, keep)
     }
 
-    /** Debug: asks the review Worker about files/<file> (or the cache when offline); findings arrive proposed. */
+    private fun usable(url: String) = Endpoints.usable(url, NetworkSecurityPolicy.getInstance().isCleartextTrafficPermitted)
+
+    /** The AI review rail button: live Worker when this build can reach one, else the recorded Claude reply bundled per model. */
+    suspend fun runReview(c: Context, file: String, select: (String) -> Unit) = aiReview(c, file, !usable(reviewEndpoint), select)
+
+    /** Asks the review Worker about files/<file> (or the cache when offline); findings arrive proposed. */
     private suspend fun aiReview(c: Context, file: String, offline: Boolean, select: (String) -> Unit) {
         val t0 = SystemClock.uptimeMillis()
         val f = File(c.getExternalFilesDir(null), file)
@@ -127,8 +134,14 @@ object M4Session {
                     }
                 }
                 val cm = review?.measurements.orEmpty().map { it.label to it.centimetres }
-                val client = AiReviewClient(reviewEndpoint, OfflineReviewCache(File(c.filesDir, "ai-review")))
-                client.review(name, bytes, cm, offline).also { client.lastError?.let { Log.w(TAG, "AI_REVIEW_FALLBACK why=$it") } }
+                val cache = OfflineReviewCache(File(c.filesDir, "ai-review"))
+                // First install with no Worker: seed the cache with the Claude reply recorded for this bundled model.
+                val seeded = runCatching { c.assets.open("ai-review/$name.json").bufferedReader().use { it.readText() } }
+                    .getOrNull()?.let { cache.seed(Sha256.of(bytes), it) } == true
+                val client = AiReviewClient(reviewEndpoint, cache)
+                client.review(name, bytes, cm, offline)
+                    ?.let { if (seeded && it.source.startsWith("cache")) it.copy(source = it.source.replaceFirst("cache", "recorded")) else it }
+                    .also { client.lastError?.let { Log.w(TAG, "AI_REVIEW_FALLBACK why=$it") } }
             }
         }.onFailure { Log.w(TAG, "AI_REVIEW_FAIL why=${it.message}") }.getOrNull()
         val r = review
@@ -218,18 +231,26 @@ object M4Session {
     @Composable
     fun ExportRow(bounds: (String) -> Modifier) {
         val scope = rememberCoroutineScope()
+        val ctx = LocalContext.current
         ExportReportWindow(exportCount, exportStatus, onExport = {
             val todo = reviews.values.filter { it.status is ReviewStatus.Stamped }
-            Log.i(TAG, "EXPORT_START n=${todo.size} endpoint=$endpoint")
+            val online = usable(endpoint)
+            Log.i(TAG, "EXPORT_START n=${todo.size} endpoint=$endpoint online=$online")
             scope.launch {
                 var ok = 0
+                var saved = 0
                 for (r in todo) {
-                    val (code, number) = withContext(Dispatchers.IO) { runCatching { IssueExporter.post(endpoint, r) }.getOrDefault(-1 to -1) }
+                    val (code, number) = if (!online) -1 to -1
+                        else withContext(Dispatchers.IO) { runCatching { IssueExporter.post(endpoint, r) }.getOrDefault(-1 to -1) }
                     if (code == 201) ok++
+                    // No Worker (or it failed): keep the issue as a Markdown file the reviewer can paste into GitHub.
+                    else if (withContext(Dispatchers.IO) { runCatching { IssueExporter.save(ctx, r) }.getOrNull() } != null) saved++
                     Log.i(TAG, "EXPORT_ISSUE asset=${r.asset.name} status=$code number=$number")
                 }
-                exportStatus = "$ok/${todo.size} issues filed"
-                Log.i(TAG, "EXPORT_DONE ok=$ok n=${todo.size}")
+                exportStatus = if (saved == 0) "$ok/${todo.size} issues filed"
+                    else if (ok == 0) "$saved/${todo.size} saved as Markdown (offline)"
+                    else "$ok filed, $saved saved as Markdown"
+                Log.i(TAG, "EXPORT_DONE ok=$ok saved=$saved n=${todo.size}")
             }
         }, buttonModifier = bounds("export"))
     }

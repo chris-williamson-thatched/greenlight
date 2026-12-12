@@ -16,5 +16,12 @@ class OfflineReviewCache(private val dir: File) {
         tmp.renameTo(f)
     }
 
+    /** Writes a bundled reply only when no real reply exists yet; true when it seeded. */
+    fun seed(sha256: String, replyJson: String): Boolean {
+        if (get(sha256) != null || fileOf(sha256) == null) return false
+        put(sha256, replyJson)
+        return true
+    }
+
     private fun fileOf(sha256: String): File? = if (hex.matches(sha256)) File(dir, "$sha256.json") else null
 }
