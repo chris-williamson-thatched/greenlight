@@ -33,3 +33,10 @@ google-services.json
 # Android Profiling
 *.hprof
 .kotlin/
+
+# Release output and local keys
+dist/
+*.jks
+*.keystore
+worker/.dev.vars
+worker/node_modules/
