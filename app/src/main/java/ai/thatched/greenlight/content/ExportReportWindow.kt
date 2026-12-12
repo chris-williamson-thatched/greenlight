@@ -16,6 +16,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -34,6 +38,7 @@ fun ExportReportWindow(count: Int, status: String, onExport: () -> Unit, buttonM
             buttonModifier
                 .background(Color(if (count > 0) Brand.accent else Brand.line), RoundedCornerShape(12.dp))
                 .pointerInput(Unit) { detectTapGestures { onExport() } }
+                .semantics(mergeDescendants = true) { role = Role.Button; onClick { onExport(); true } }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             BasicText("Export $count issue${if (count == 1) "" else "s"}", style = TextStyle(Color(if (count > 0) Brand.bg else Brand.muted), 21.sp))

@@ -39,6 +39,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.TextStyle
@@ -236,7 +240,8 @@ private fun Rail(modifier: Modifier, active: String, onRow: (String) -> Unit) {
             Row(
                 Modifier.fillMaxWidth().height(46.dp)
                     .background(if (on) Tint else Color.Transparent, RoundedCornerShape(12.dp))
-                    .pointerInput(id) { detectTapGestures { onRow(id) } },
+                    .pointerInput(id) { detectTapGestures { onRow(id) } }
+                    .semantics(mergeDescendants = true) { role = Role.Button; onClick { onRow(id); true } },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(Modifier.width(4.dp).height(26.dp).background(if (on) Accent else Color.Transparent, RoundedCornerShape(2.dp)))
@@ -334,6 +339,7 @@ private fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, small
     Box(
         modifier.background(if (on) Accent else Line, RoundedCornerShape(12.dp))
             .pointerInput(text) { detectTapGestures { onTap() } }
+            .semantics(mergeDescendants = true) { role = Role.Button; onClick { onTap(); true } }
             .padding(horizontal = if (small) 10.dp else 14.dp, vertical = if (small) 5.dp else 8.dp)
     ) {
         BasicText(text, style = TextStyle(if (on) Bg else Ink, if (small) 18.sp else 20.sp), maxLines = 1)
