@@ -56,7 +56,28 @@ adb -s emulator-5554 shell monkey -p ai.thatched.greenlight 1
 2. Open **Filter Bottle**. The model appears in the portal and the control window shows the Part row.
 3. Move the **Explode** slider: the parts separate.
 4. Turn on the **section** tool: a plane cuts the model, and the bracket running into the filter core shows as a planted defect.
-5. Open **AI review**. Without a Worker the panel says offline; with one you get cards. Press **Keep** on a card, then **Stamp** the asset. A GitHub issue body is produced.
+5. Open **AI review** and press **Run AI review**. With no Worker set up the app runs in offline mode: it shows recorded Claude replies bundled in `assets/ai-review/` and marks them as recorded. Press **Keep** on the *Mount bracket* card.
+6. Press and hold **Hold to greenlight**, then **Confirm**. The verdict reads *Greenlit*.
+7. Press **Export 1 issue**. Offline, the issue is saved as Markdown to `/sdcard/Android/data/ai.thatched.greenlight/files/exports/FilterBottle.md`; check with `adb shell ls` on that folder.
+
+The same steps can be scripted on the emulator with `pico-cli interact` (every button carries an accessibility label).
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Shared Space: review window beside the model on the floor](docs/screenshots/01-shared-space.jpg) | ![Section cut: hidden bracket before and after the fix](docs/screenshots/04-hidden-bracket-before-after.jpg) |
+| ![Greenlit and exported](docs/screenshots/06-greenlit-export.jpg) | ![Settings window open beside Greenlight](docs/screenshots/07-second-app-beside.jpg) |
+
+Models load at true scale (1 model unit = 1 m) about 1.5 m in front of the user and 0.85 m to the left; the review window opens about 0.9 m away at 1.2 m height, inside the comfortable reading range (`MODEL_POS` and `PORTAL_POS` in `HomeStage.kt`). Windows can be moved and resized with the system frame, and other apps open beside them in the Shared Space.
+
+## Troubleshooting
+
+- `INSTALL_FAILED_UPDATE_INCOMPATIBLE`: an older build with another signature is installed. Run `adb uninstall ai.thatched.greenlight` and install again.
+- The model does not appear: wait for the gallery chip to show *ready* (first load takes a few seconds on the emulator), then tap it again.
+- AI review says offline: expected without a Worker; recorded replies are used. For live replies, set up the Worker below.
+- Gradle says the SDK is missing: set `sdk.dir` in `local.properties` or export `ANDROID_HOME`.
+- The SHA-256 differs from `dist/SHA256SUMS`: the release is signed with a debug key, so a build on another machine has the same contents but another signature. Compare with `unzip -l` or check the signing certificate with `apksigner verify --print-certs`.
 
 ## AI Worker (bring your own key)
 
