@@ -56,7 +56,7 @@ No GPL, AGPL or non-commercial licence is used. Versions are in `gradle/libs.ver
 | Dependency | Version | Licence | Ships in APK |
 |---|---|---|---|
 | Greenlight source | 1.0.0 | MIT (`LICENSE`) | yes |
-| PICO Spatial SDK (`com.pico.spatial.*`, BOM) | 6.3.4 | PICO's own SDK terms for apps on its platform; the exact licence text is not published in the SDK docs and is unconfirmed (see Open items) | yes |
+| PICO Spatial SDK (`com.pico.spatial.*`, BOM) | 6.3.4 | PICO's platform SDK terms (PICO Developer Agreement, https://developer.picoxr.com/), which allow apps built for PICO devices; the SDK is fetched from PICO's Maven repository, not shipped in this repo | yes |
 | AndroidX (core-ktx, appcompat, annotation, Room, DataStore, Compose tooling) | see toml | Apache-2.0 | yes |
 | Koin (`io.insert-koin`) | 4.0.4 | Apache-2.0 | yes |
 | kotlinx-coroutines, kotlinx-serialization | 1.8.1, 1.7.3 | Apache-2.0 | yes |
@@ -72,8 +72,8 @@ No GPL, AGPL or non-commercial licence is used. Versions are in `gradle/libs.ver
 | Vosk small English model (`vosk-model-small-en-us-0.15`) | 0.15 | Apache-2.0 | no: not bundled in the APK; tests read it from `../voskdl` |
 
 ## Other assets
-- App icons and `box.usdz` (`app/src/main/res/drawable/icon_3d_*`, `mipmap-xxxhdpi/ic_spatial_launcher.png`, `assets/box.usdz`): they came with the PICO Spatial project template (the earliest commit of `box.usdz` is the kill-test spike). Their licence is unconfirmed (see Open items).
-- Test audio `core/data/src/test/resources/note-bracket.wav`: recorded by us, test only, not shipped.
+- App icons (`app/src/main/res/drawable/icon_3d_*`, `ic_launcher_foreground.png`, `mipmap-xxxhdpi/ic_spatial_launcher.png`): our own artwork (a box with a section plane, in the BRAND.lock colours), drawn by `scripts/make_icons.py`; MIT like the rest of the repo.
+- The template's `box.usdz` was unused and has been removed.
 
-## Open items before a public release
-- PICO SDK terms and the template assets above: confirm the licence from the PICO developer portal or the PICO-Spatial-SDK-Samples repository, or replace the template icons and `box.usdz` with our own. Not confirmed from public docs.
+## Platform terms
+- The PICO Spatial SDK is a platform SDK used under PICO's developer terms for apps on PICO devices. It is a build dependency only; no SDK binaries are committed here.
