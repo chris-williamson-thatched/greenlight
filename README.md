@@ -69,7 +69,21 @@ The same steps can be scripted on the emulator with `pico-cli interact` (every b
 | ![Shared Space: review window beside the model on the floor](docs/screenshots/01-shared-space.jpg) | ![Section cut: hidden bracket before and after the fix](docs/screenshots/04-hidden-bracket-before-after.jpg) |
 | ![Greenlit and exported](docs/screenshots/06-greenlit-export.jpg) | ![Settings window open beside Greenlight](docs/screenshots/07-second-app-beside.jpg) |
 
-Models load at true scale (1 model unit = 1 m) about 1.5 m in front of the user and 0.85 m to the left; the review window opens about 0.9 m away at 1.2 m height, inside the comfortable reading range (`MODEL_POS` and `PORTAL_POS` in `HomeStage.kt`). Windows can be moved and resized with the system frame, and other apps open beside them in the Shared Space.
+## Spatial layout
+
+Greenlight uses the two PICO Shared Space containers for what each does best: the part lives in a 3D **Stage**, the review controls live in a 2D **Window**. Nothing is full-screen, so other apps stay usable beside it.
+
+| Container | What it holds | Where it opens (from the user's head) | Why there |
+|---|---|---|---|
+| Stage (3D) | The model at true scale (1 model unit = 1 m), its parts, the section plane, measure points | about 1.7 m away, 0.85 m left of centre (~30 degrees), base at 0.95 m (`MODEL_POS`) | Far enough to see a 1 m chair whole, off-axis so it never sits behind the Window |
+| Window (2D) | Dashboard: model picker, part list, section and explode sliders, AI findings, verdict, export | about 0.86 m ahead, centre at 1.62 m, eye height (`PANEL_POS`) | Inside the comfortable reading range (0.75-1.5 m) and within about 15 degrees of straight ahead |
+| Section and explode handles | Two small 3D handles you can drag directly | 0.9 m ahead at 1.2 m, 0.32 m each side (`PORTAL_POS`) | Within arm's reach, below the text so they never cover it |
+
+**First run and focus.** Before a model is open, the findings column shows one short line: *Open a model, then run AI review*. Opening a model places it in the Stage; the part list says *tap a part to pick it* and the measure row says *Click two points to measure*, so each tool explains itself where it is used. The picked part glows in the lime highlight colour (gently pulsing) in the Stage and named in the Part row of the Window, so focus is always visible in both places.
+
+**Input.** Every action works with the PICO pointer: controller ray and trigger, or hand ray and pinch, which the system delivers as the same pointer events (tested on the emulator with the controller ray; hand input is untested until we have a headset). Parts, handles and buttons react to the pointer hover and tap; sliders in the Window give the same result as dragging the 3D handles. Every button also carries an accessibility label, which is how `pico-cli interact` drives the app on the emulator.
+
+**Move, resize, second app.** The Window has a grab bar at the top (move) and a corner handle (resize). The app keeps the new size and place (`PanelLayout`) and logs `WINDOW_MOVE_END` and `WINDOW_RESIZE_END`. Opening another app (for example Settings) puts it beside Greenlight in the Shared Space; on return, the Stage and the Window are where they were.
 
 ## Troubleshooting
 
