@@ -886,6 +886,8 @@ fun HomeStage() {
             }
 
             scope.launch {
+                // Fresh install: no model.glb yet, so stay on "No model open" instead of a load error.
+                if (!modelFile.isFile) return@launch
                 if (!openAndPlace()) return@launch
                 // autoreload = N: reopen the same file N times (warm-load test and owner shot).
                 val reloads = readExtra(ctx, "autoreload")?.toIntOrNull() ?: 0
