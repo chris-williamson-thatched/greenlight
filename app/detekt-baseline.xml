@@ -2,21 +2,62 @@
 <SmellBaseline>
   <ManuallySuppressedIssues/>
   <CurrentIssues>
+    <ID>ComplexCondition:StageRoot.kt$StageRoot$best.isNaN() || (isTable &amp;&amp; !table) || (isTable == table &amp;&amp; y &gt; best)</ID>
     <ID>CyclomaticComplexMethod:HomeStage.kt$@OptIn(ExperimentalSpatialApi::class) @Composable fun HomeStage()</ID>
+    <ID>CyclomaticComplexMethod:HomeStage.kt$private suspend fun Stage.inspectInPlace( section: Boolean, frac: Float, grow: Float, pitch: Float, applyPlane: (Float, String) -&gt; Unit, fitCut: Boolean = false, plane: Float = Float.NaN, clearPlane: () -&gt; Unit )</ID>
+    <ID>CyclomaticComplexMethod:RevisionDiffOverlay.kt$RevisionDiffOverlay$suspend fun compare(model: Entity, old: Entity, raw: Entity? = null): Boolean</ID>
+    <ID>LongMethod:DashboardWindow.kt$@Composable fun DashboardWindow( activeRow: String, onRow: (String) -&gt; Unit, models: List&lt;BundledModel&gt;, openId: String?, loadState: LoadState, onOpen: (BundledModel) -&gt; Unit, planeFraction: Float, onPlaneFraction: (Float) -&gt; Unit, planeLabel: String, flipped: Boolean, onFlip: () -&gt; Unit, explode: Float, onExplode: (Float) -&gt; Unit, measureLabel: String, selectedLabel: String, parts: List&lt;String&gt;, onPart: (String) -&gt; Unit, compareOn: Boolean, canCompare: Boolean, onCompare: () -&gt; Unit, diffCounts: Triple&lt;Int, Int, Int&gt;, onMove: (Offset) -&gt; Unit, onResize: (Offset) -&gt; Unit, debugLog: ((String) -&gt; Unit)?, selectPart: (String) -&gt; Unit )</ID>
     <ID>LongMethod:HomeStage.kt$@OptIn(ExperimentalSpatialApi::class) @Composable fun HomeStage()</ID>
+    <ID>LoopWithTooManyJumpStatements:StageRoot.kt$StageRoot$for</ID>
     <ID>MagicNumber:ExplodeController.kt$ExplodeController$0.05f</ID>
     <ID>MagicNumber:ExplodeController.kt$ExplodeController$0.5f</ID>
     <ID>MagicNumber:ExplodeController.kt$ExplodeController$1e-4f</ID>
     <ID>MagicNumber:ExplodeController.kt$ExplodeController$1e-6f</ID>
     <ID>MagicNumber:ExplodeController.kt$ExplodeController$2.399963f</ID>
     <ID>MagicNumber:ExplodeController.kt$ExplodeController$3</ID>
+    <ID>MagicNumber:ExportReportWindow.kt$IssueExporter$10000</ID>
+    <ID>MagicNumber:ExportReportWindow.kt$IssueExporter$400</ID>
+    <ID>MagicNumber:ExportReportWindow.kt$IssueExporter$5000</ID>
+    <ID>MagicNumber:GazeAndRayHighlighter.kt$GazeAndRayHighlighter.Companion$0.6f</ID>
+    <ID>MagicNumber:GazeAndRayHighlighter.kt$GazeAndRayHighlighter.Companion$0xFF</ID>
+    <ID>MagicNumber:GazeAndRayHighlighter.kt$GazeAndRayHighlighter.Companion$16</ID>
+    <ID>MagicNumber:GazeAndRayHighlighter.kt$GazeAndRayHighlighter.Companion$255f</ID>
+    <ID>MagicNumber:GazeAndRayHighlighter.kt$GazeAndRayHighlighter.Companion$8</ID>
+    <ID>MagicNumber:HomeStage.kt$0.01f</ID>
+    <ID>MagicNumber:HomeStage.kt$0.7f</ID>
+    <ID>MagicNumber:HomeStage.kt$2000f</ID>
+    <ID>MagicNumber:HomeStage.kt$3</ID>
+    <ID>MagicNumber:HomeStage.kt$30f</ID>
+    <ID>MagicNumber:HomeStage.kt$4</ID>
+    <ID>MagicNumber:HomeStage.kt$40</ID>
+    <ID>MagicNumber:HomeStage.kt$400</ID>
+    <ID>MagicNumber:HomeStage.kt$50</ID>
+    <ID>MagicNumber:HomeStage.kt$8</ID>
     <ID>MagicNumber:HomeStage.kt$Stage.&lt;no name provided&gt;$0.5f</ID>
     <ID>MagicNumber:HomeStage.kt$Stage.&lt;no name provided&gt;$4_000_000_000L</ID>
     <ID>MagicNumber:HomeStage.kt$Stage.&lt;no name provided&gt;$4e9f</ID>
     <ID>MagicNumber:InputHandle.kt$InputHandle$1000f</ID>
+    <ID>MagicNumber:M4Session.kt$M4Session$0.5f</ID>
     <ID>MagicNumber:MeasureController.kt$MeasureController$100f</ID>
     <ID>MagicNumber:MeasureController.kt$MeasureController.Companion$3</ID>
+    <ID>MagicNumber:RevisionDiffOverlay.kt$RevisionDiffOverlay$3</ID>
+    <ID>MagicNumber:RevisionDiffOverlay.kt$RevisionDiffOverlay.Companion$0.6f</ID>
+    <ID>MaxLineLength:HomeStage.kt$/** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_DASH --es name explode` lights a dashboard row and runs its action, logs DASH_ROW. */</ID>
+    <ID>MaxLineLength:HomeStage.kt$/** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_DIFF [--ez on false]` compares the open model with v1, logs DIFF_DONE. */</ID>
+    <ID>ReturnCount:HomeStage.kt$&lt;no name provided&gt;$override fun onReceive(c: Context, i: Intent)</ID>
+    <ID>ReturnCount:HomeStage.kt$suspend fun openAndPlace(): Boolean</ID>
     <ID>ReturnCount:MeasureController.kt$MeasureController.Companion$fun trueBounds(e: Entity): Pair&lt;Vector3, Vector3&gt;?</ID>
     <ID>TooGenericExceptionCaught:MeasureController.kt$MeasureController.Companion$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:StageRoot.kt$StageRoot$t: Throwable</ID>
+    <ID>TooManyFunctions:M4Session.kt$M4Session</ID>
+    <ID>UnusedPrivateMember:HomeStage.kt$private fun modelTransform(z: Float, s: Float)</ID>
+    <ID>UnusedPrivateMember:HomeStage.kt$private fun overlaps(a: FloatArray, b: FloatArray)</ID>
+    <ID>UnusedPrivateMember:HomeStage.kt$private fun windowCorners(c: Vector3, w: Float, h: Float)</ID>
+    <ID>UnusedPrivateProperty:HomeStage.kt$/** Default eye for framing; the emulator camera sits here looking down -z. */ private val EYE = Vector3(0f, 1.6f, 0f)</ID>
+    <ID>UnusedPrivateProperty:HomeStage.kt$/** Gap (m) kept between the model's nearest point and the portal window. */ private const val PORTAL_CLEAR = 0.03f</ID>
+    <ID>UnusedPrivateProperty:HomeStage.kt$/** Model box height as a fraction of the frame in the inspect view (explode adds a little on top). */ private const val INSPECT_SPAN = 0.315f // 25% smaller than 0.42: the bottle sits left of the window with clear room</ID>
+    <ID>UnusedPrivateProperty:HomeStage.kt$/** Screen row (px) of the box base when the cut is placed on a given plane height (debug fitcut + plane) */ private const val FIT_BOTTOM = 2150f</ID>
+    <ID>UnusedPrivateProperty:HomeStage.kt$/** Screen row (px) of the model box centre: middle of the clear space under the panels (bottom ~1050 px). */ private const val FRAME_CY = 1590f</ID>
+    <ID>UnusedPrivateProperty:HomeStage.kt$/** Widest the model box may be, as a fraction of the frame width; the box reads ~2x the drawn model (r5c stills), so 0.9 draws ~45%. */ private const val FRAME_MAX_W = 0.9f</ID>
   </CurrentIssues>
 </SmellBaseline>

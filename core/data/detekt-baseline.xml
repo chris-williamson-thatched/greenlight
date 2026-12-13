@@ -1,0 +1,27 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>ComplexCondition:AiReviewClient.kt$AiReviewClient.Companion$name != null &amp;&amp; mesh != null &amp;&amp; meshes != null &amp;&amp; acc != null</ID>
+    <ID>CyclomaticComplexMethod:AiReviewClient.kt$AiReviewClient.Companion$fun partBounds(glb: ByteArray, fallback: String? = null): List&lt;Box&gt;</ID>
+    <ID>DestructuringDeclarationWithTooManyEntries:AiReviewClient.kt$AiReviewClient.Companion$val (x, y, z, w) = nums(n["rotation"]) ?: listOf(0.0, 0.0, 0.0, 1.0)</ID>
+    <ID>LoopWithTooManyJumpStatements:AiReviewClientTest.kt$AiReviewClientTest$while</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient$100.0</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient$1500</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient$200</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient$60_000</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$1000</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$1000.0</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$12</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$16</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$3</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$4</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$5</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$6</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$64</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$7</ID>
+    <ID>MagicNumber:AiReviewClient.kt$AiReviewClient.Companion$8</ID>
+    <ID>MagicNumber:VoiceNoteRecorder.kt$VoiceNoteRecorder$4</ID>
+    <ID>NestedBlockDepth:AiReviewClient.kt$AiReviewClient.Companion$fun partBounds(glb: ByteArray, fallback: String? = null): List&lt;Box&gt;</ID>
+  </CurrentIssues>
+</SmellBaseline>

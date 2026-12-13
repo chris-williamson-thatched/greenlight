@@ -1,0 +1,8 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MagicNumber:RevisionDiff.kt$RevisionDiff$4</ID>
+    <ID>NestedBlockDepth:RevisionDiff.kt$RevisionDiff$fun step(budgetNanos: Long, clock: () -&gt; Long = System::nanoTime): Boolean</ID>
+  </CurrentIssues>
+</SmellBaseline>

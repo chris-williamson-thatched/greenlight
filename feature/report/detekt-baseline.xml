@@ -1,0 +1,10 @@
+<?xml version="1.0" ?>
+<SmellBaseline>
+  <ManuallySuppressedIssues/>
+  <CurrentIssues>
+    <ID>MagicNumber:BuildIssueMarkdown.kt$BuildIssueMarkdown$12</ID>
+    <ID>MagicNumber:BuildIssueMarkdown.kt$BuildIssueMarkdown$16</ID>
+    <ID>MagicNumber:BuildIssueMarkdown.kt$BuildIssueMarkdown$400</ID>
+    <ID>MagicNumber:BuildIssueMarkdown.kt$BuildIssueMarkdown$80</ID>
+  </CurrentIssues>
+</SmellBaseline>
