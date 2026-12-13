@@ -67,11 +67,11 @@ The same steps can be scripted on the emulator with `pico-cli interact` (every b
 | | |
 |---|---|
 | ![Shared Space: review window beside the model on the floor](docs/screenshots/01-shared-space.jpg) | ![Section cut: hidden bracket before and after the fix](docs/screenshots/04-hidden-bracket-before-after.jpg) |
-| ![Greenlit and exported](docs/screenshots/06-greenlit-export.jpg) | ![Settings window open beside Greenlight](docs/screenshots/07-second-app-beside.jpg) |
+| ![Greenlit and exported](docs/screenshots/06-greenlit-export.jpg) | ![Settings opened in front, Greenlight live behind it](docs/screenshots/07-second-app-beside.jpg) |
 
 ## Spatial layout
 
-Greenlight uses the two PICO Shared Space containers for what each does best: the part lives in a 3D **Stage**, the review controls live in a 2D **Window**. Nothing is full-screen, so other apps stay usable beside it.
+Greenlight uses the two PICO Shared Space containers for what each does best: the part lives in a 3D **Stage**, the review controls live in a 2D **Window**. Nothing is full-screen, so other apps share the space with it.
 
 | Container | What it holds | Where it opens (from the user's head) | Why there |
 |---|---|---|---|
@@ -83,7 +83,7 @@ Greenlight uses the two PICO Shared Space containers for what each does best: th
 
 **Input.** Every action works with the PICO pointer: controller ray and trigger, or hand ray and pinch, which the system delivers as the same pointer events (tested on the emulator with the controller ray; hand input is untested until we have a headset). Parts, handles and buttons react to the pointer hover and tap; sliders in the Window give the same result as dragging the 3D handles. Every button also carries an accessibility label, which is how `pico-cli interact` drives the app on the emulator.
 
-**Move, resize, second app.** The Window has a grab bar at the top (move) and a corner handle (resize). The app keeps the new size and place (`PanelLayout`) and logs `WINDOW_MOVE_END` and `WINDOW_RESIZE_END`. Opening another app (for example Settings) puts it beside Greenlight in the Shared Space; on return, the Stage and the Window are where they were.
+**Move, resize, second app.** The Window has a grab bar at the top (move) and a corner handle (resize). The app keeps the new size and place (`PanelLayout`) and logs `WINDOW_MOVE_END` and `WINDOW_RESIZE_END`. Opening another app (for example Settings) opens it in front of the Window in the same Shared Space (move either one to see both); Greenlight stays live behind it, and on return the Stage and the Window are where they were.
 
 ## Troubleshooting
 
