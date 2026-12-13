@@ -24,6 +24,8 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            // Reproducible release: leave the git commit id out of the APK so a fresh clone builds the same bytes.
+            vcsInfo.include = false
             // Film capture only (-PfilmCapture): same release code, debuggable so the DEBUG_* capture hooks answer.
             isDebuggable = providers.gradleProperty("filmCapture").isPresent
             // Test builds only: signed with the local debug key so T1 can install a release APK.

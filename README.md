@@ -37,7 +37,7 @@ The PICO SDK artifacts come from the public Maven repository `artifact.bytedance
 ./scripts/release.sh
 ```
 
-This runs a clean `assembleRelease`, copies the APK to `dist/greenlight-v1.0.0.apk` and writes its SHA-256 to `dist/SHA256SUMS`. The release is signed with the Android debug key; no store key and no API key is in the repo. To check a download: `shasum -a 256 -c dist/SHA256SUMS`. The SHA-256 changes if the build environment changes, so compare an APK you build to the released one only on the same tagged commit and toolchain.
+This runs a clean `assembleRelease`, copies the APK to `dist/greenlight-v1.0.0.apk` and writes its SHA-256 to `dist/SHA256SUMS`. The release is signed with the Android debug key; no store key and no API key is in the repo. To check a download: `shasum -a 256 -c dist/SHA256SUMS`. The build is reproducible: the git commit id is left out of the APK (`vcsInfo.include = false`), so a fresh clone built with the same toolchain gives the same SHA-256 (checked: fresh clone -> `./scripts/release.sh` -> `shasum -a 256 -c dist/SHA256SUMS` OK). A different JDK or build-tools version can change the bytes.
 
 Debug build instead: `./gradlew :app:assembleDebug` (output `app/build/outputs/apk/debug/`).
 
@@ -91,7 +91,7 @@ Greenlight uses the two PICO Shared Space containers for what each does best: th
 - The model does not appear: wait for the gallery chip to show *ready* (first load takes a few seconds on the emulator), then tap it again.
 - AI review says offline: expected without a Worker; recorded replies are used. For live replies, set up the Worker below.
 - Gradle says the SDK is missing: set `sdk.dir` in `local.properties` or export `ANDROID_HOME`.
-- The SHA-256 differs from `dist/SHA256SUMS`: the release is signed with a debug key, so a build on another machine has the same contents but another signature. Compare with `unzip -l` or check the signing certificate with `apksigner verify --print-certs`.
+- The SHA-256 differs from `dist/SHA256SUMS` on another machine: the release is signed with the local Android debug key (`~/.android/debug.keystore`), which is different on every machine, so only the signature block changes. Compare contents with `unzip -lv` (CRC column) and the certificate with `apksigner verify --print-certs`.
 
 ## AI Worker (bring your own key)
 
