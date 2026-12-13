@@ -36,8 +36,11 @@ object StageRoot {
             }
         }
         runCatching { PlaneTrackingManager.stop() }
-        return if (best.isNaN()) Snap(FALLBACK_Y, "fallback", "planes=${planes.size} none at desk height")
-        else Snap(best, "plane", "planes=${planes.size} table=$table")
+        return if (best.isNaN()) {
+            Snap(FALLBACK_Y, "fallback", "planes=${planes.size} none at desk height")
+        } else {
+            Snap(best, "plane", "planes=${planes.size} table=$table")
+        }
     }
 
     // The transform's class is not in the published SDK jars, so its translation is read by reflection.

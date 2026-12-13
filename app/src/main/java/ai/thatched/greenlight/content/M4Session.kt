@@ -56,7 +56,8 @@ private const val PIN = 0.012f
 /** M4 review session: one Review per opened asset, notes pinned to the last tapped part + point, stamp, export. */
 object M4Session {
     private val reviews = LinkedHashMap<String, Review>()
-    var review: Review? = null; private set
+    var review: Review? = null
+        private set
     private var lastModel: Entity? = null
     private var lastNode = ""
     private var lastPoint = Point3(0f, 0f, 0f)
@@ -73,28 +74,46 @@ object M4Session {
     /** [model] lets an untapped note pin at the model origin (perf run: T13 with a pin in view). */
     fun begin(asset: AssetInfo, model: Entity? = null) {
         review = Review(asset).also { reviews[asset.name] = it }
-        lastModel = model; lastNode = ""; lastPoint = Point3(0f, 0f, 0f)
-        recognizer.reset(); armed = false; stamped = null
+        lastModel = model
+        lastNode = ""
+        lastPoint = Point3(0f, 0f, 0f)
+        recognizer.reset()
+        armed = false
+        stamped = null
         Log.i(TAG, "REVIEW_BEGIN asset=${asset.name}")
     }
 
-    fun clear() { reviews.clear(); exportCount = 0; exportStatus = "" }
-
-    fun tapped(model: Entity, node: Entity, local: Vector3) {
-        lastModel = model; lastNode = node.getName(); lastPoint = Point3(local.x, local.y, local.z)
+    fun clear() {
+        reviews.clear()
+        exportCount = 0
+        exportStatus = ""
     }
 
-    fun measured(label: String, cm: Float) { review?.addMeasurement(Measurement(label.ifEmpty { "Distance" }, cm)) }
+    fun tapped(model: Entity, node: Entity, local: Vector3) {
+        lastModel = model
+        lastNode = node.getName()
+        lastPoint = Point3(local.x, local.y, local.z)
+    }
+
+    fun measured(label: String, cm: Float) {
+        review?.addMeasurement(Measurement(label.ifEmpty { "Distance" }, cm))
+    }
 
     fun note(text: String, source: NoteSource, keep: Boolean) {
         val r = review ?: return
         r.addNote(ReviewNote(lastNode.ifEmpty { "root" }, lastPoint, text, source, keep))
-        lastModel?.addChild(Entity().apply {
-            setName("note.pin")
-            components.set(ModelComponent(MeshResource.createBox(Vector3(PIN, PIN, PIN), PIN * 0.5f),
-                UnlitMaterial.create().apply { setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.accent)) }))
-            components.set(TransformComponent().apply { setPosition(Vector3(lastPoint.x, lastPoint.y, lastPoint.z)) })
-        })
+        lastModel?.addChild(
+            Entity().apply {
+                setName("note.pin")
+                components.set(
+                    ModelComponent(
+                        MeshResource.createBox(Vector3(PIN, PIN, PIN), PIN * 0.5f),
+                        UnlitMaterial.create().apply { setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.accent)) }
+                    )
+                )
+                components.set(TransformComponent().apply { setPosition(Vector3(lastPoint.x, lastPoint.y, lastPoint.z)) })
+            }
+        )
         Log.i(TAG, "NOTE_PINNED node=$lastNode point=$lastPoint source=$source keep=$keep notes=${r.notes.size}")
     }
 
@@ -110,7 +129,10 @@ object M4Session {
         val text = runCatching {
             withContext(Dispatchers.IO) { VoiceNoteRecorder(File(dir, "vosk-model")).use { it.transcribeWav(File(dir, wav)) } }
         }.onFailure { Log.w("Greenlight", "VOICE_NOTE ok=false why=${it.message}") }.getOrDefault("")
-        if (text.isEmpty()) { Log.i("Greenlight", "VOICE_NOTE ok=false fallback=typed"); return }
+        if (text.isEmpty()) {
+            Log.i("Greenlight", "VOICE_NOTE ok=false fallback=typed")
+            return
+        }
         Log.i("Greenlight", "VOICE_NOTE ok=true text=$text")
         note(text, NoteSource.Voice, keep)
     }
@@ -140,7 +162,15 @@ object M4Session {
                     .getOrNull()?.let { cache.seed(Sha256.of(bytes), it) } == true
                 val client = AiReviewClient(reviewEndpoint, cache)
                 client.review(name, bytes, cm, offline)
-                    ?.let { if (seeded && it.source.startsWith("cache")) it.copy(source = it.source.replaceFirst("cache", "recorded")) else it }
+                    ?.let {
+                        if (seeded && it.source.startsWith("cache")) {
+                            it.copy(
+                                source = it.source.replaceFirst("cache", "recorded")
+                            )
+                        } else {
+                            it
+                        }
+                    }
                     .also { client.lastError?.let { Log.w(TAG, "AI_REVIEW_FALLBACK why=$it") } }
             }
         }.onFailure { Log.w(TAG, "AI_REVIEW_FAIL why=${it.message}") }.getOrNull()
@@ -151,19 +181,29 @@ object M4Session {
             aiPart?.let(select)
             aiTick++
         }
-        Log.i(TAG, "AI_REVIEW_DONE source=${ai?.source ?: "none"} ms=${SystemClock.uptimeMillis() - t0} " +
-            "count=${ai?.findings?.size ?: 0} scale=${ai?.scale?.isNotBlank() == true} licence=${ai?.licence?.isNotBlank() == true}")
+        Log.i(
+            TAG,
+            "AI_REVIEW_DONE source=${ai?.source ?: "none"} ms=${SystemClock.uptimeMillis() - t0} " +
+                "count=${ai?.findings?.size ?: 0} scale=${ai?.scale?.isNotBlank() == true} licence=${ai?.licence?.isNotBlank() == true}"
+        )
     }
 
     private fun keepAi(i: Int) {
         val ok = review?.keepAi(i) == true
         aiTick++
-        Log.i(TAG, "AI_KEEP index=$i ok=$ok kept=${review?.aiFindings?.count { it.state == ai.thatched.greenlight.core.model.AiFindingState.Kept } ?: 0}")
+        Log.i(
+            TAG,
+            "AI_KEEP index=$i ok=$ok " +
+                "kept=${review?.aiFindings?.count { it.state == ai.thatched.greenlight.core.model.AiFindingState.Kept } ?: 0}"
+        )
     }
 
     @Composable
     fun Rows(bounds: (String) -> Modifier, debug: Boolean, select: (String) -> Unit = {}) {
-        Receivers(debug, select); VerdictRow(bounds); ExportRow(bounds); FindingsList(bounds, select)
+        Receivers(debug, select)
+        VerdictRow(bounds)
+        ExportRow(bounds)
+        FindingsList(bounds, select)
     }
 
     /** Debug receivers (note, measure, AI review, AI keep). Compose exactly once per screen. */
@@ -183,14 +223,21 @@ object M4Session {
                     }
                     i.getStringExtra("wav")?.let { name -> scope.launch { voiceNote(c, name, i.getBooleanExtra("keep", true)) } }
                     i.getStringExtra("text")?.let {
-                        note(it, if (i.getBooleanExtra("voice", false)) NoteSource.Voice else NoteSource.Typed, i.getBooleanExtra("keep", true))
+                        note(
+                            it,
+                            if (i.getBooleanExtra("voice", false)) NoteSource.Voice else NoteSource.Typed,
+                            i.getBooleanExtra("keep", true)
+                        )
                     }
                 }
             }
             val aiReceiver = object : BroadcastReceiver() {
                 override fun onReceive(c: Context, i: Intent) {
                     i.getStringExtra("review_endpoint")?.let { reviewEndpoint = it }
-                    if (i.action == ACTION_DEBUG_AI_KEEP) { keepAi(i.getIntExtra("index", -1)); return }
+                    if (i.action == ACTION_DEBUG_AI_KEEP) {
+                        keepAi(i.getIntExtra("index", -1))
+                        return
+                    }
                     val file = i.getStringExtra("file") ?: return
                     scope.launch { aiReview(c, file, i.getBooleanExtra("offline", false), select) }
                 }
@@ -200,8 +247,14 @@ object M4Session {
             if (Build.VERSION.SDK_INT >= 33) {
                 ctx.registerReceiver(receiver, f, Context.RECEIVER_EXPORTED)
                 ctx.registerReceiver(aiReceiver, fa, Context.RECEIVER_EXPORTED)
-            } else { ctx.registerReceiver(receiver, f); ctx.registerReceiver(aiReceiver, fa) }
-            onDispose { ctx.unregisterReceiver(receiver); ctx.unregisterReceiver(aiReceiver) }
+            } else {
+                ctx.registerReceiver(receiver, f)
+                ctx.registerReceiver(aiReceiver, fa)
+            }
+            onDispose {
+                ctx.unregisterReceiver(receiver)
+                ctx.unregisterReceiver(aiReceiver)
+            }
         }
     }
 
@@ -216,13 +269,27 @@ object M4Session {
                 recognizer.press(SystemClock.uptimeMillis())
                 scope.launch {
                     while (recognizer.state is StampGestureRecognizer.State.Holding) {
-                        delay(16); recognizer.tick(SystemClock.uptimeMillis()); sync()
+                        delay(16)
+                        recognizer.tick(SystemClock.uptimeMillis())
+                        sync()
                     }
                 }
             },
-            onRelease = { recognizer.release(SystemClock.uptimeMillis()); sync() },
-            onConfirm = { review?.let { recognizer.confirm(it, System.currentTimeMillis()) }; sync() },
-            onHoldAction = { SystemClock.uptimeMillis().let { recognizer.press(it); recognizer.release(it + 600) }; sync() },
+            onRelease = {
+                recognizer.release(SystemClock.uptimeMillis())
+                sync()
+            },
+            onConfirm = {
+                review?.let { recognizer.confirm(it, System.currentTimeMillis()) }
+                sync()
+            },
+            onHoldAction = {
+                SystemClock.uptimeMillis().let {
+                    recognizer.press(it)
+                    recognizer.release(it + 600)
+                }
+                sync()
+            },
             holdModifier = bounds("stamp"),
             confirmModifier = bounds("confirm")
         )
@@ -241,16 +308,24 @@ object M4Session {
                 var ok = 0
                 var saved = 0
                 for (r in todo) {
-                    val (code, number) = if (!online) -1 to -1
-                        else withContext(Dispatchers.IO) { runCatching { IssueExporter.post(endpoint, r) }.getOrDefault(-1 to -1) }
-                    if (code == 201) ok++
+                    val (code, number) = if (!online) {
+                        -1 to -1
+                    } else {
+                        withContext(Dispatchers.IO) { runCatching { IssueExporter.post(endpoint, r) }.getOrDefault(-1 to -1) }
+                    }
                     // No Worker (or it failed): keep the issue as a Markdown file the reviewer can paste into GitHub.
-                    else if (withContext(Dispatchers.IO) { runCatching { IssueExporter.save(ctx, r) }.getOrNull() } != null) saved++
+                    if (code == 201) {
+                        ok++
+                    } else if (withContext(Dispatchers.IO) { runCatching { IssueExporter.save(ctx, r) }.getOrNull() } != null) saved++
                     Log.i(TAG, "EXPORT_ISSUE asset=${r.asset.name} status=$code number=$number")
                 }
-                exportStatus = if (saved == 0) "$ok/${todo.size} issues filed"
-                    else if (ok == 0) "$saved/${todo.size} saved as Markdown (offline)"
-                    else "$ok filed, $saved saved as Markdown"
+                exportStatus = if (saved == 0) {
+                    "$ok/${todo.size} issues filed"
+                } else if (ok == 0) {
+                    "$saved/${todo.size} saved as Markdown (offline)"
+                } else {
+                    "$ok filed, $saved saved as Markdown"
+                }
                 Log.i(TAG, "EXPORT_DONE ok=$ok saved=$saved n=${todo.size}")
             }
         }, buttonModifier = bounds("export"))
@@ -264,8 +339,14 @@ object M4Session {
         review?.ai?.let { ai ->
             key(tick) {
                 AiReviewCards(
-                    ai, aiPart,
-                    onSelect = { i -> ai.findings.getOrNull(i)?.part?.let { aiPart = it; select(it) } },
+                    ai,
+                    aiPart,
+                    onSelect = { i ->
+                        ai.findings.getOrNull(i)?.part?.let {
+                            aiPart = it
+                            select(it)
+                        }
+                    },
                     onKeep = ::keepAi,
                     keepModifier = { i -> bounds("keep$i") }
                 )

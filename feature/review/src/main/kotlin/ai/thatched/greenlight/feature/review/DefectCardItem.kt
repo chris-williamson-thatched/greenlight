@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
@@ -45,23 +44,17 @@ private fun AiBadge() {
  * Keep is the only way a finding reaches the exported issue.
  */
 @Composable
-fun DefectCardItem(
-    finding: AiFinding,
-    selected: Boolean,
-    onSelect: () -> Unit,
-    onKeep: () -> Unit,
-    keepModifier: Modifier = Modifier
-) {
+fun DefectCardItem(finding: AiFinding, selected: Boolean, onSelect: () -> Unit, onKeep: () -> Unit, keepModifier: Modifier = Modifier) {
     val kept = finding.state == AiFindingState.Kept
     Row(
-        Modifier.padding(top = 4.dp).fillMaxWidth()  // fills the panel column; a fixed 560dp overflowed the 420dp panel
+        Modifier.padding(top = 4.dp).fillMaxWidth() // fills the panel column; a fixed 560dp overflowed the 420dp panel
             .background(Color(if (selected) Brand.surface else Brand.bg), RoundedCornerShape(12.dp))
             .pointerInput(finding) { detectTapGestures { onSelect() } }
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            AiBadge()  // tag on its own line so the part name keeps the full width
+            AiBadge() // tag on its own line so the part name keeps the full width
             Row(verticalAlignment = Alignment.CenterVertically) {
                 BasicText(
                     "${prettyPartName(finding.part)}" + (if (finding.partKnown) "" else " (not in model)") + "  ·  ${finding.severity}",
@@ -75,7 +68,13 @@ fun DefectCardItem(
             Modifier.padding(start = 10.dp).then(keepModifier)
                 .background(Color(if (kept) Brand.accent else Brand.line), RoundedCornerShape(10.dp))
                 .pointerInput(finding) { detectTapGestures { if (!kept) onKeep() } }
-                .semantics(mergeDescendants = true) { role = Role.Button; onClick { if (!kept) onKeep(); true } }
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick {
+                        if (!kept) onKeep()
+                        true
+                    }
+                }
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         ) {
             BasicText(if (kept) "Kept" else "Keep", style = TextStyle(Color(if (kept) Brand.bg else Brand.ink), 18.sp))
@@ -127,6 +126,4 @@ private val bracket = Regex("""\s*\([^)]*\)""")
 private val partId = Regex("""\b[A-Z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+\b""")
 
 /** AI text for a small card: bracketed coordinates removed, part ids such as Mount_Bracket shown as names. */
-fun shortIssue(text: String): String =
-    text.replace(bracket, "").replace(partId) { prettyPartName(it.value) }.trim()
-
+fun shortIssue(text: String): String = text.replace(bracket, "").replace(partId) { prettyPartName(it.value) }.trim()

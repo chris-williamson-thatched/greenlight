@@ -39,8 +39,10 @@ object BuildIssueMarkdown {
             appendLine()
             if (aiKept.isEmpty()) appendLine("None.")
             aiKept.forEach { f ->
-                appendLine("- [AI-generated, kept] **${aiText(f.part, 80)}** (${aiText(f.severity, 16)})" +
-                    (if (f.partKnown) "" else " (part not in model)") + ": ${aiText(f.issue, 400)}")
+                appendLine(
+                    "- [AI-generated, kept] **${aiText(f.part, 80)}** (${aiText(f.severity, 16)})" +
+                        (if (f.partKnown) "" else " (part not in model)") + ": ${aiText(f.issue, 400)}"
+                )
             }
             appendLine()
             appendLine("## Measurements")

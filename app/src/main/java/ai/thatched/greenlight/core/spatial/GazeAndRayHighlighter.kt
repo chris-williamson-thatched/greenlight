@@ -23,6 +23,7 @@ class GazeAndRayHighlighter {
     // alive across that destroy (else paint() hits a closed Material).
     private val hoverMat: Material = newMat(BrandTokens.Dark.ink)
     private val selectMat: PhysicallyBasedMaterial = newMat(BrandTokens.Dark.highlight)
+
     // Pulse steps: the highlight token at 100% down to 70% brightness, made once.
     private val pulseSteps = Array(PULSE_STEPS) { k -> token(BrandTokens.Dark.highlight, 1f - 0.3f * k / (PULSE_STEPS - 1)) }
     private var pulseStep = 0
@@ -35,9 +36,11 @@ class GazeAndRayHighlighter {
     private val arrays = ArrayList<ModelComponent.MaterialArray>()
     private val originals = ArrayList<Array<Material?>>()
     private val index = HashMap<Entity, Int>()
+
     // Per-part tint (revision diff) painted under hover and select; null = the part's own materials.
     private val tints = ArrayList<Material?>()
     private val keeps = ArrayList<Int>()
+
     // Parts from [adopt] (removed-part ghosts) sit after this index.
     private var ownCount = 0
 
@@ -61,8 +64,16 @@ class GazeAndRayHighlighter {
     }
 
     private fun drop() {
-        parts.clear(); labels.clear(); arrays.clear(); originals.clear(); index.clear(); tints.clear(); keeps.clear()
-        hovered = -1; selected = -1; ownCount = 0
+        parts.clear()
+        labels.clear()
+        arrays.clear()
+        originals.clear()
+        index.clear()
+        tints.clear()
+        keeps.clear()
+        hovered = -1
+        selected = -1
+        ownCount = 0
     }
 
     fun clear() {
@@ -114,7 +125,10 @@ class GazeAndRayHighlighter {
     }
 
     fun clearTints() {
-        for (i in parts.indices) if (tints[i] != null) { tints[i] = null; paint(i) }
+        for (i in parts.indices) if (tints[i] != null) {
+            tints[i] = null
+            paint(i)
+        }
     }
 
     /** Adds [e] (a mesh node outside the model, e.g. a removed-part ghost) as a part labelled [label]. */
@@ -129,7 +143,13 @@ class GazeAndRayHighlighter {
         if (selected >= ownCount) selected = -1
         while (parts.size > ownCount) {
             val i = parts.size - 1
-            index.remove(parts[i]); parts.removeAt(i); labels.removeAt(i); arrays.removeAt(i); originals.removeAt(i); tints.removeAt(i); keeps.removeAt(i)
+            index.remove(parts[i])
+            parts.removeAt(i)
+            labels.removeAt(i)
+            arrays.removeAt(i)
+            originals.removeAt(i)
+            tints.removeAt(i)
+            keeps.removeAt(i)
         }
     }
 
@@ -148,10 +168,14 @@ class GazeAndRayHighlighter {
         val orig = originals[i]
         // Ghosts (adopted, i >= ownCount) keep their no-depth-test tint: hover/select mats are depth-tested
         // and would hide the ghost inside the shell it sits in.
-        val swap = if (i >= ownCount && tints[i] != null) tints[i] else when (i) {
-            selected -> selectMat
-            hovered -> hoverMat
-            else -> tints[i]
+        val swap = if (i >= ownCount && tints[i] != null) {
+            tints[i]
+        } else {
+            when (i) {
+                selected -> selectMat
+                hovered -> hoverMat
+                else -> tints[i]
+            }
         }
         for (k in orig.indices) arr.set(k, (if (k == keeps[i]) null else swap) ?: orig[k] ?: continue)
     }
@@ -203,8 +227,12 @@ class GazeAndRayHighlighter {
         private const val PULSE_NANOS = 1_200_000_000L
 
         // Lit (not unlit): the highlighted part keeps its shading, so its form stays readable.
-        private fun newMat(v: Long): PhysicallyBasedMaterial =
-            PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply { setBaseColor(token(v)); setRoughness(0.6f); setMetallic(0f); toGlobal() }
+        private fun newMat(v: Long): PhysicallyBasedMaterial = PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply {
+            setBaseColor(token(v))
+            setRoughness(0.6f)
+            setMetallic(0f)
+            toGlobal()
+        }
 
         /** A BRAND.lock token as a colour; [f] scales brightness (the select pulse), 1 = the token itself. */
         fun token(v: Long, f: Float = 1f): Color4 =

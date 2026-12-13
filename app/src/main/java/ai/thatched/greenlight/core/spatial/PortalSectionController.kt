@@ -46,8 +46,7 @@ class PortalSectionController(private val portal: Entity) {
     }
 
     /** y read back from the portal component, NaN when no plane is set. */
-    fun readbackY(): Float =
-        if (portal().hasCustomPlane(PortalPlaneType.CLIPPING)) portal().customClippingPlane.position.y else Float.NaN
+    fun readbackY(): Float = if (portal().hasCustomPlane(PortalPlaneType.CLIPPING)) portal().customClippingPlane.position.y else Float.NaN
 
     private fun write(): Boolean {
         val index = yToIndex(y)

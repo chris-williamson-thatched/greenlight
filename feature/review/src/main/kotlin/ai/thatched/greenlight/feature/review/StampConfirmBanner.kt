@@ -48,17 +48,40 @@ fun StampConfirmBanner(
         Box(
             holdModifier
                 .background(Color(if (armed) Brand.highlight else Brand.line), RoundedCornerShape(12.dp))
-                .pointerInput(Unit) { detectTapGestures(onPress = { onPress(); tryAwaitRelease(); onRelease() }) }
-                .semantics(mergeDescendants = true) { role = Role.Button; onClick { onHoldAction(); true } }
+                .pointerInput(Unit) {
+                    detectTapGestures(onPress = {
+                        onPress()
+                        tryAwaitRelease()
+                        onRelease()
+                    })
+                }
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick {
+                        onHoldAction()
+                        true
+                    }
+                }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            BasicText(if (armed) "Release, then confirm" else "Hold to greenlight", style = TextStyle(Color(Brand.ink), 21.sp), maxLines = 1, softWrap = false)
+            BasicText(
+                if (armed) "Release, then confirm" else "Hold to greenlight",
+                style = TextStyle(Color(Brand.ink), 21.sp),
+                maxLines = 1,
+                softWrap = false
+            )
         }
         Box(
             Modifier.padding(start = 10.dp).then(confirmModifier)
                 .background(Color(if (armed) Brand.accent else Brand.surface), RoundedCornerShape(12.dp))
                 .pointerInput(Unit) { detectTapGestures { onConfirm() } }
-                .semantics(mergeDescendants = true) { role = Role.Button; onClick { onConfirm(); true } }
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick {
+                        onConfirm()
+                        true
+                    }
+                }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             BasicText("Confirm", style = TextStyle(Color(if (armed) Brand.bg else Brand.muted), 21.sp), maxLines = 1, softWrap = false)

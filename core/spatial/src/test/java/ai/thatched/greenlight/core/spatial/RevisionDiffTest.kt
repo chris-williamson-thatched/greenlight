@@ -34,18 +34,27 @@ class RevisionDiffTest {
             val n = all[i].jsonObject
             val name = n["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
             val p = if (prefix.isEmpty()) name else "$prefix/$name"
-            if (n["mesh"] != null) { paths += p; out += Triple(i, p, Unit) }
+            if (n["mesh"] != null) {
+                paths += p
+                out += Triple(i, p, Unit)
+            }
             (n["children"] as? JsonArray)?.forEach { walk(it.jsonPrimitive.int, p) }
         }
         j["scenes"]!!.jsonArray[0].jsonObject["nodes"]!!.jsonArray.forEach { walk(it.jsonPrimitive.int, "") }
         val unique = RevisionDiff.uniquePaths(paths)
         return out.mapIndexed { k, (i, _, _) ->
             val n = all[i].jsonObject
-            val pos = acc[meshes[n["mesh"]!!.jsonPrimitive.int].jsonObject["primitives"]!!.jsonArray[0]
-                .jsonObject["attributes"]!!.jsonObject["POSITION"]!!.jsonPrimitive.int].jsonObject
+            val pos = acc[
+                meshes[n["mesh"]!!.jsonPrimitive.int].jsonObject["primitives"]!!.jsonArray[0]
+                    .jsonObject["attributes"]!!.jsonObject["POSITION"]!!.jsonPrimitive.int
+            ].jsonObject
             RevisionDiff.Node(
-                unique[k], arr(n, "translation", FloatArray(3)), arr(n, "rotation", floatArrayOf(0f, 0f, 0f, 1f)),
-                arr(n, "scale", floatArrayOf(1f, 1f, 1f)), arr(pos, "min", FloatArray(3)), arr(pos, "max", FloatArray(3)),
+                unique[k],
+                arr(n, "translation", FloatArray(3)),
+                arr(n, "rotation", floatArrayOf(0f, 0f, 0f, 1f)),
+                arr(n, "scale", floatArrayOf(1f, 1f, 1f)),
+                arr(pos, "min", FloatArray(3)),
+                arr(pos, "max", FloatArray(3)),
                 pos["count"]!!.jsonPrimitive.int
             )
         }
@@ -85,12 +94,26 @@ class RevisionDiffTest {
     }
 
     @Test fun matchingIsTimeSlicedAcrossFrames() {
-        val big = (0 until 1000).map { RevisionDiff.Node("p$it", FloatArray(3), floatArrayOf(0f, 0f, 0f, 1f), floatArrayOf(1f, 1f, 1f), FloatArray(3), FloatArray(3), 3) }
+        val big = (0 until 1000).map {
+            RevisionDiff.Node(
+                "p$it",
+                FloatArray(3),
+                floatArrayOf(0f, 0f, 0f, 1f),
+                floatArrayOf(1f, 1f, 1f),
+                FloatArray(3),
+                FloatArray(3),
+                3
+            )
+        }
         val d = RevisionDiff(big, big.drop(1))
         // Fake clock: every read advances 1 us, budget 100 us -> ~100 nodes per slice.
         var t = 0L
         var frames = 0
-        while (!d.step(100_000L) { t += 1_000L; t }) frames++
+        while (!d.step(100_000L) {
+                t += 1_000L
+                t
+            }
+            ) frames++
         assertTrue("slices=${d.slices}", d.slices > 10)
         assertEquals(1, d.removedCount)
         assertEquals(999, d.same)

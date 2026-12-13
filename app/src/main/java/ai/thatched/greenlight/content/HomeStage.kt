@@ -7,7 +7,6 @@ import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.os.Build
 import android.os.Trace
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.layout.onSizeChanged
 import com.pico.spatial.core.coordinate.SpatialCoordinateSpaceConverter
 import com.pico.spatial.core.ecs.ViewCoordinateSpace
@@ -34,19 +33,10 @@ import kotlinx.coroutines.delay
 import org.koin.core.context.GlobalContext
 import android.util.Log
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.runtime.Composable
@@ -62,7 +52,6 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.pico.spatial.core.ecs.AttachmentPanelComponent
@@ -101,6 +90,7 @@ internal const val TAG = "Greenlight"
 private const val PLANE_MIN = -0.7f
 private const val PLANE_MAX = 0.7f
 private val PORTAL_POS = Vector3(0f, 1.2f, -0.9f)
+
 // Left-centre of the wide view, clear of the dashboard window (x -0.85); taps right of ~79% of the view raise no event (round 4).
 private val MODEL_POS = Vector3(-0.85f, 0.95f, -1.5f)
 
@@ -110,14 +100,18 @@ private fun modelTransform(z: Float, s: Float) = TransformComponent().apply {
     setScaleVector(Vector3(s))
     setEulerAngles(EulerAngles(0f, 30f, 0f))
 }
+
 // Dashboard window centre: centred in the view and large (about x 240-1720, y 165-995 of a 1920x1080 frame).
 private val PANEL_POS = Vector3(0.06f, 1.621f, -0.86f)
+
 /** Dashboard width at setup (mm); the texture is DASH_W x DASH_H and this width sets its scale. */
 private const val PANEL_W0 = 1490f
+
 /** Side pose (DEBUG_PANEL --es pose bottle): a smaller window at the right so the model stands free on the left. */
 private val PANEL_POS_SIDE = Vector3(0.355f, 1.485f, -0.86f)
 private const val PANEL_W_SIDE = 700f
 private const val PANEL_ID = "review.controls"
+
 /** Backdrop and floor (children of the portal world, no colliders): token colours instead of the black void. */
 private val BACKDROP_POS = Vector3(0f, 1.5f, -2.6f)
 private const val BACKDROP_W = 5.2f
@@ -132,15 +126,18 @@ private val BUNDLED = listOf(
     BundledModel("FilterBottle.glb", "Filter bottle", "Microsoft (base) / Thatched, CC0-1.0"),
     BundledModel("diff-v2.glb", "Filter bottle rev 2", "Microsoft (base) / Thatched, CC0-1.0")
 )
+
 /**
  * Film lock (wide2 F1/F2): every model's box bottom-centre sits on this one world point, yaw 30, no tilt, for the
  * whole session. Left of the side-pose window and fully inside the 16:9 film crop; no re-fit, no drift.
  */
 private val ANCHOR = Vector3(-0.55f, 0.83f, -1.75f)
 private const val ANCHOR_YAW = 30f
+
 /** Real-world height (m) for gallery GLBs authored without metre units; every other model is 1:1 (metres). */
 private val TRUE_HEIGHT = mapOf("AntiqueCamera" to 1.10f, "Lantern" to 1.10f)
 private const val WARM_GAP_MS = 1500L
+
 /** Debug builds only: `adb shell am broadcast -a ai.thatched.greenlight.DEBUG_RESET` (no section, explode 0, reload). */
 const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
 
@@ -148,8 +145,10 @@ const val ACTION_DEBUG_RESET = "ai.thatched.greenlight.DEBUG_RESET"
 const val ACTION_DEBUG_OPEN = "ai.thatched.greenlight.DEBUG_OPEN"
 const val ACTION_DEBUG_PANEL = "ai.thatched.greenlight.DEBUG_PANEL"
 const val ACTION_DEBUG_INSPECT = "ai.thatched.greenlight.DEBUG_INSPECT"
+
 /** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_DIFF [--ez on false]` compares the open model with v1, logs DIFF_DONE. */
 const val ACTION_DEBUG_DIFF = "ai.thatched.greenlight.DEBUG_DIFF"
+
 /** Debug builds only: `am broadcast -a ai.thatched.greenlight.DEBUG_DASH --es name explode` lights a dashboard row and runs its action, logs DASH_ROW. */
 const val ACTION_DEBUG_DASH = "ai.thatched.greenlight.DEBUG_DASH"
 
@@ -162,13 +161,31 @@ private class Stage {
     var section: PortalSectionController? = null
     val explode = ExplodeController()
     var measure: MeasureController? = null
+
     /** Reopens and places the model (set once the SpatialView content exists). */
     var reload: (suspend () -> Boolean)? = null
     val sectionHandle =
-        InputHandle("handle.section", 0.32f, PORTAL_POS.y, PORTAL_POS.z + 0.1f, GazeAndRayHighlighter.token(BrandTokens.Dark.accent), PLANE_MIN, PLANE_MAX)
+        InputHandle(
+            "handle.section",
+            0.32f,
+            PORTAL_POS.y,
+            PORTAL_POS.z + 0.1f,
+            GazeAndRayHighlighter.token(BrandTokens.Dark.accent),
+            PLANE_MIN,
+            PLANE_MAX
+        )
     val explodeHandle =
-        InputHandle("handle.explode", -0.32f, PORTAL_POS.y + 0.2f, PORTAL_POS.z + 0.1f, GazeAndRayHighlighter.token(BrandTokens.Dark.warn), 0f, 0.8f)
+        InputHandle(
+            "handle.explode",
+            -0.32f,
+            PORTAL_POS.y + 0.2f,
+            PORTAL_POS.z + 0.1f,
+            GazeAndRayHighlighter.token(BrandTokens.Dark.warn),
+            0f,
+            0.8f
+        )
     val highlighter = GazeAndRayHighlighter()
+
     /** Model scale set by open(): 1 for the pushed model, fitted to [fit] for gallery models. */
     var scale = 1f
     /** z openAndPlace gave the model (pushed back behind the portal when needed); the proof view keeps it. */
@@ -179,6 +196,7 @@ private class Stage {
     /** Debug builds only: opens a model file from the app files dir at 1:1 (DEBUG_OPEN of a non-bundled name, e.g. Box). */
     var openLocal: (suspend (File) -> Boolean)? = null
     var openBundled: (suspend (String) -> Boolean)? = null
+
     /** Loads the previous revision of the open model, or null when it has none. */
     var loadPrevious: (suspend (String) -> Entity?)? = null
     val diff = RevisionDiffOverlay(highlighter)
@@ -253,7 +271,10 @@ fun HomeStage() {
     // The in-world section (teal) and explode (amber) drag handles read as stray parts in the compare view,
     // whose colours mean added/changed/removed: hide them while Compare is on; the panel sliders stay.
     LaunchedEffect(compareOn) {
-        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) { h.entity.enabled = !compareOn; h.rail.enabled = !compareOn }
+        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) {
+            h.entity.enabled = !compareOn
+            h.rail.enabled = !compareOn
+        }
     }
     var diffCounts by remember { mutableStateOf(Triple(0, 0, 0)) }
     // Control window: moved by its grab bar, resized by its corner (the OS stage has no window chrome).
@@ -271,11 +292,15 @@ fun HomeStage() {
     var activeRow by remember { mutableStateOf("open") }
     var partLabels by remember { mutableStateOf(emptyList<String>()) }
     fun applyPanelTransform() {
-        PanelLayout.w = panelW; PanelLayout.h = panelH; PanelLayout.pos = panelPos
-        panelEntityRef?.components?.set(TransformComponent().apply {
-            setPosition(panelPos)
-            setScaleVector(Vector3(panelW / (DASH_W * DASH_DENSITY)))
-        })
+        PanelLayout.w = panelW
+        PanelLayout.h = panelH
+        PanelLayout.pos = panelPos
+        panelEntityRef?.components?.set(
+            TransformComponent().apply {
+                setPosition(panelPos)
+                setScaleVector(Vector3(panelW / (DASH_W * DASH_DENSITY)))
+            }
+        )
     }
     fun movePanel(dxM: Float, dyM: Float) {
         panelPos = Vector3(panelPos.x + dxM, panelPos.y + dyM, panelPos.z)
@@ -290,8 +315,19 @@ fun HomeStage() {
     }
     if (debug) {
         LaunchedEffect(conf.screenWidthDp, conf.screenHeightDp, conf.orientation, panelW, panelH, panelPos, rootPx) {
-            Log.i(TAG, "WINDOW_BOUNDS panel pos=%.3f,%.3f,%.3f size=%.0fx%.0fdp root=%spx cfg=%dx%ddp".format(
-                panelPos.x, panelPos.y, panelPos.z, panelW, panelH, rootPx, conf.screenWidthDp, conf.screenHeightDp))
+            Log.i(
+                TAG,
+                "WINDOW_BOUNDS panel pos=%.3f,%.3f,%.3f size=%.0fx%.0fdp root=%spx cfg=%dx%ddp".format(
+                    panelPos.x,
+                    panelPos.y,
+                    panelPos.z,
+                    panelW,
+                    panelH,
+                    rootPx,
+                    conf.screenWidthDp,
+                    conf.screenHeightDp
+                )
+            )
         }
     }
     // Stage view box (metres, stage space): its laid-out size is the tap area, so it is sized from the
@@ -322,7 +358,9 @@ fun HomeStage() {
     fun reset() {
         // A perf run's scenario.txt left on the device sweeps explode and hover forever (M6 round 4 root cause).
         stage.scenario = false
-        inspectCx = Float.NaN; inspectCy = Float.NaN; inspectDist = Float.NaN
+        inspectCx = Float.NaN
+        inspectCy = Float.NaN
+        inspectDist = Float.NaN
         File(ctx.getExternalFilesDir(null), "scenario.txt").delete()
         stage.diff.off()
         compareOn = false
@@ -337,7 +375,10 @@ fun HomeStage() {
         openId = null
         M4Session.clear()
         // Reset also puts the control window back at its start pose (a moved window survived RESET before).
-        panelW = PANEL_W0; panelH = PANEL_W0 * DASH_H / DASH_W; panelPos = PANEL_POS; applyPanelTransform()
+        panelW = PANEL_W0
+        panelH = PANEL_W0 * DASH_H / DASH_W
+        panelPos = PANEL_POS
+        applyPanelTransform()
         Log.i(TAG, "RESET section=off explode=0 scenario=off readback=${stage.section?.readbackY()}")
         scope.launch { Log.i(TAG, "RESET_DONE reload=${stage.reload?.invoke()}") }
     }
@@ -349,16 +390,23 @@ fun HomeStage() {
     /** Compare v1 on/off: v2 parts tinted added/changed, removed v1 parts as ghosts; logs DIFF_DONE. */
     fun compare(on: Boolean) {
         if (!on) {
-            stage.diff.off(); compareOn = false
+            stage.diff.off()
+            compareOn = false
             Log.i(TAG, "DIFF_OFF")
             return
         }
         val id = openId
         val model = stage.model
-        if (id == null || model == null) { Log.w(TAG, "DIFF_DONE ok=false why=no model open"); return }
+        if (id == null || model == null) {
+            Log.w(TAG, "DIFF_DONE ok=false why=no model open")
+            return
+        }
         scope.launch {
             val old = stage.loadPrevious?.invoke(id)
-            if (old == null) { Log.w(TAG, "DIFF_DONE ok=false why=no previous revision of $id"); return@launch }
+            if (old == null) {
+                Log.w(TAG, "DIFF_DONE ok=false why=no previous revision of $id")
+                return@launch
+            }
             val raw = stage.loadPrevious?.invoke(RAW + id)
             if (stage.model !== model || !stage.diff.compare(model, old, raw)) return@launch
             compareOn = true
@@ -366,15 +414,34 @@ fun HomeStage() {
         }
     }
 
-    fun inspect(section: Boolean, frac: Float, grow: Float, pitch: Float, fitCut: Boolean = false, plane: Float = Float.NaN, handles: Boolean = true) {
+    fun inspect(
+        section: Boolean,
+        frac: Float,
+        grow: Float,
+        pitch: Float,
+        fitCut: Boolean = false,
+        plane: Float = Float.NaN,
+        handles: Boolean = true
+    ) {
         // Debug view only: hide the handle pills the way the compare view does.
-        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) { h.entity.enabled = handles; h.rail.enabled = handles }
-        scope.launch { stage.inspectInPlace(section, frac, grow, pitch, ::applyPlane, fitCut, plane) { stage.section?.clear(); sectionOn = false } }
+        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) {
+            h.entity.enabled = handles
+            h.rail.enabled = handles
+        }
+        scope.launch {
+            stage.inspectInPlace(section, frac, grow, pitch, ::applyPlane, fitCut, plane) {
+                stage.section?.clear()
+                sectionOn = false
+            }
+        }
     }
 
     // Rail rows: light the row and make its tool visible (explode / section / compare start from a readable state).
     fun dashRow(name: String, source: String) {
-        if (DASH_ROWS.none { it.first == name }) { Log.w(TAG, "DASH_ROW name=$name ok=false rows=${DASH_ROWS.joinToString("|") { it.first }}"); return }
+        if (DASH_ROWS.none { it.first == name }) {
+            Log.w(TAG, "DASH_ROW name=$name ok=false rows=${DASH_ROWS.joinToString("|") { it.first }}")
+            return
+        }
         activeRow = name
         when (name) {
             "explode" -> if (explode == 0f) applyExplode(0.5f, "dash")
@@ -383,7 +450,11 @@ fun HomeStage() {
             "review" -> openId?.let { id ->
                 scope.launch {
                     M4Session.runReview(ctx, "gallery/$id") { n ->
-                        (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let { stage.highlighter.select(it) }
+                        (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let {
+                            stage.highlighter.select(
+                                it
+                            )
+                        }
                     }
                 }
             }
@@ -398,24 +469,54 @@ fun HomeStage() {
                 if (i.action == ACTION_DEBUG_PANEL) {
                     // Named poses: start (centred, large) or bottle (small, right); dx/dy/dz/w then adjust from there.
                     when (i.getStringExtra("pose")) {
-                        "start" -> { panelW = PANEL_W0; panelH = PANEL_W0 * DASH_H / DASH_W; panelPos = PANEL_POS; applyPanelTransform() }
-                        "bottle" -> { panelW = PANEL_W_SIDE; panelH = PANEL_W_SIDE * DASH_H / DASH_W; panelPos = PANEL_POS_SIDE; applyPanelTransform() }
+                        "start" -> {
+                            panelW = PANEL_W0
+                            panelH = PANEL_W0 * DASH_H / DASH_W
+                            panelPos = PANEL_POS
+                            applyPanelTransform()
+                        }
+                        "bottle" -> {
+                            panelW = PANEL_W_SIDE
+                            panelH = PANEL_W_SIDE * DASH_H / DASH_W
+                            panelPos = PANEL_POS_SIDE
+                            applyPanelTransform()
+                        }
                     }
-                    i.getStringExtra("pose")?.let { Log.i(TAG, "WINDOW_POSE name=$it pos=%.3f,%.3f,%.3f w=%.0f".format(panelPos.x, panelPos.y, panelPos.z, panelW)) }
+                    i.getStringExtra("pose")?.let {
+                        Log.i(TAG, "WINDOW_POSE name=$it pos=%.3f,%.3f,%.3f w=%.0f".format(panelPos.x, panelPos.y, panelPos.z, panelW))
+                    }
                     movePanel(i.getFloatExtra("dx", 0f), i.getFloatExtra("dy", 0f))
-                    if (i.hasExtra("dz")) { panelPos = Vector3(panelPos.x, panelPos.y, panelPos.z + i.getFloatExtra("dz", 0f)); applyPanelTransform() }
+                    if (i.hasExtra("dz")) {
+                        panelPos = Vector3(panelPos.x, panelPos.y, panelPos.z + i.getFloatExtra("dz", 0f))
+                        applyPanelTransform()
+                    }
                     if (i.hasExtra("w")) resizePanel(i.getFloatExtra("w", panelW), i.getFloatExtra("h", panelH))
                     return
                 }
-                if (i.action == ACTION_DEBUG_INSPECT) { inspectYaw = i.getFloatExtra("yaw", INSPECT_YAW)
-                    inspectCx = i.getFloatExtra("cx", Float.NaN); inspectCy = i.getFloatExtra("cy", Float.NaN); inspectDist = i.getFloatExtra("dist", Float.NaN); return inspect(i.getBooleanExtra("section", true), i.getFloatExtra("frac", INSPECT_FRAC), i.getFloatExtra("grow", INSPECT_GROW), i.getFloatExtra("pitch", INSPECT_PITCH),
-                    i.getBooleanExtra("fitcut", false), i.getFloatExtra("plane", Float.NaN), i.getBooleanExtra("handles", true)) }
+                if (i.action == ACTION_DEBUG_INSPECT) {
+                    inspectYaw = i.getFloatExtra("yaw", INSPECT_YAW)
+                    inspectCx = i.getFloatExtra("cx", Float.NaN)
+                    inspectCy = i.getFloatExtra("cy", Float.NaN)
+                    inspectDist = i.getFloatExtra("dist", Float.NaN)
+                    return inspect(
+                        i.getBooleanExtra("section", true),
+                        i.getFloatExtra("frac", INSPECT_FRAC),
+                        i.getFloatExtra("grow", INSPECT_GROW),
+                        i.getFloatExtra("pitch", INSPECT_PITCH),
+                        i.getBooleanExtra("fitcut", false),
+                        i.getFloatExtra("plane", Float.NaN),
+                        i.getBooleanExtra("handles", true)
+                    )
+                }
                 if (i.action == ACTION_DEBUG_DIFF) return compare(i.getBooleanExtra("on", true))
                 if (i.action == ACTION_DEBUG_DASH) {
                     // Optional --ez handles false: hide the in-world drag handles for a clean wide still (panel sliders stay).
                     if (i.hasExtra("handles")) {
                         val on = i.getBooleanExtra("handles", true)
-                        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) { h.entity.enabled = on; h.rail.enabled = on }
+                        for (h in listOf(stage.sectionHandle, stage.explodeHandle)) {
+                            h.entity.enabled = on
+                            h.rail.enabled = on
+                        }
                     }
                     return dashRow(i.getStringExtra("name").orEmpty(), "debug")
                 }
@@ -436,8 +537,22 @@ fun HomeStage() {
                 scope.launch { Log.i(TAG, "OPEN_DONE name=${m.id.removeSuffix(".glb")} ok=${stage.openBundled?.invoke(m.id)}") }
             }
         }
-        val filter = IntentFilter(ACTION_DEBUG_RESET).apply { addAction(ACTION_DEBUG_OPEN); addAction(ACTION_DEBUG_PANEL); addAction(ACTION_DEBUG_INSPECT); addAction(ACTION_DEBUG_DIFF); addAction(ACTION_DEBUG_DASH) }
-        if (Build.VERSION.SDK_INT >= 33) ctx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED) else ctx.registerReceiver(receiver, filter)
+        val filter = IntentFilter(ACTION_DEBUG_RESET).apply {
+            addAction(ACTION_DEBUG_OPEN)
+            addAction(ACTION_DEBUG_PANEL)
+            addAction(ACTION_DEBUG_INSPECT)
+            addAction(ACTION_DEBUG_DIFF)
+            addAction(ACTION_DEBUG_DASH)
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            ctx.registerReceiver(
+                receiver,
+                filter,
+                Context.RECEIVER_EXPORTED
+            )
+        } else {
+            ctx.registerReceiver(receiver, filter)
+        }
         onDispose { ctx.unregisterReceiver(receiver) }
     }
 
@@ -453,7 +568,10 @@ fun HomeStage() {
         SpatialView(
             modifier =
             Modifier.requiredSize(converter.lengthToDp(box.first, LengthUnit.Meters), converter.lengthToDp(box.second, LengthUnit.Meters))
-                .onSizeChanged { rootPx = "${it.width}x${it.height}"; Log.i(TAG, "stage view laid out ${it.width}x${it.height} px") }
+                .onSizeChanged {
+                    rootPx = "${it.width}x${it.height}"
+                    Log.i(TAG, "stage view laid out ${it.width}x${it.height} px")
+                }
                 .pointerInput(Unit) {
                     // SDK 6.3.4 order (observed): onDragStart(start, v), onDragEnd(v), onDragCancel(v), onDrag(v);
                     // v.dragAmount is the per-event delta in px, so it is accumulated.
@@ -495,7 +613,12 @@ fun HomeStage() {
                     detectSpatialPointerEvent(ctx, TargetEntity.any { e -> isPartOf(e, stage.model) }) { events ->
                         for (ev in events) {
                             val i = stage.highlighter.partOf(ev.targetedEntity)
-                            if (stage.highlighter.hover(i) && i >= 0) Log.i(TAG, "HOVER part=${stage.highlighter.label(i)} pressed=${ev.pressed}")
+                            if (stage.highlighter.hover(i) && i >= 0) {
+                                Log.i(
+                                    TAG,
+                                    "HOVER part=${stage.highlighter.label(i)} pressed=${ev.pressed}"
+                                )
+                            }
                         }
                         false
                     }
@@ -550,7 +673,11 @@ fun HomeStage() {
             attachments = {
                 AttachmentPanel(PANEL_ID, panel, AttachmentPanelComponent.Alignment.CENTER) {
                     val selectPart: (String) -> Unit = { n ->
-                        (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let { stage.highlighter.select(it) }
+                        (0 until stage.highlighter.partCount).firstOrNull { stage.highlighter.label(it) == n }?.let {
+                            stage.highlighter.select(
+                                it
+                            )
+                        }
                     }
                     CompositionLocalProvider(LocalDensity provides Density(density.density * DASH_DENSITY, density.fontScale)) {
                         DashboardWindow(
@@ -619,7 +746,12 @@ fun HomeStage() {
                         UnlitMaterial.create().apply { setBaseColor(GazeAndRayHighlighter.token(token)) }
                     )
                 )
-                components.set(TransformComponent().apply { setPosition(pos); setEulerAngles(EulerAngles(pitch, 0f, 0f)) })
+                components.set(
+                    TransformComponent().apply {
+                        setPosition(pos)
+                        setEulerAngles(EulerAngles(pitch, 0f, 0f))
+                    }
+                )
                 enabled = true
             }
             // Room view (default): the portal shows the real room (passthrough) behind the model.
@@ -635,7 +767,12 @@ fun HomeStage() {
             fun lvl(i: Int, d: Float) = lv.getOrNull(i) ?: d
             fun dirLight(c: Color4, k: Float, pitch: Float, yaw: Float) = Entity().apply {
                 components.set(DirectionalLightComponent(c, k))
-                components.set(TransformComponent().apply { setPosition(MODEL_POS); setEulerAngles(EulerAngles(pitch, yaw, 0f)) })
+                components.set(
+                    TransformComponent().apply {
+                        setPosition(MODEL_POS)
+                        setEulerAngles(EulerAngles(pitch, yaw, 0f))
+                    }
+                )
                 enabled = true
             }
             world.addChild(dirLight(Color4(1f, 0.97f, 0.92f, 1f), lvl(0, 12f), -40f, -35f))
@@ -657,7 +794,17 @@ fun HomeStage() {
                     // Solid brand background: the section plane clips the backdrop geometry, never this colour (no black void).
                     val bg = BrandTokens.Dark.bg
                     val bgColor = Color3(((bg shr 16) and 0xFF) / 255f, ((bg shr 8) and 0xFF) / 255f, (bg and 0xFF) / 255f)
-                    components.set(PortalComponent(world, true, true, true, true, bgColor, if (roomView) PortalBackgroundMode.PASSTHROUGH else PortalBackgroundMode.SOLID_COLOR))
+                    components.set(
+                        PortalComponent(
+                            world,
+                            true,
+                            true,
+                            true,
+                            true,
+                            bgColor,
+                            if (roomView) PortalBackgroundMode.PASSTHROUGH else PortalBackgroundMode.SOLID_COLOR
+                        )
+                    )
                 }
             portal.enabled = true
             content.addEntity(portal)
@@ -685,7 +832,12 @@ fun HomeStage() {
                 stage.highlighter.attach(model)
                 selectedLabel = ""
                 partLabels = (0 until stage.highlighter.partCount).map { stage.highlighter.label(it) }
-                Log.i(TAG, "HIGHLIGHT parts=${stage.highlighter.partCount} labels=${(0 until stage.highlighter.partCount).joinToString("|") { stage.highlighter.label(it) }}")
+                Log.i(
+                    TAG,
+                    "HIGHLIGHT parts=${stage.highlighter.partCount} labels=${(0 until stage.highlighter.partCount).joinToString(
+                        "|"
+                    ) { stage.highlighter.label(it) }}"
+                )
                 stage.explode.attach(model)
                 stage.measure =
                     MeasureController(model).also { m ->
@@ -705,20 +857,32 @@ fun HomeStage() {
                 Log.i(TAG, "stage box w=%.3f h=%.3f d=%.3f m".format(box.first, box.second, box.third))
                 Log.i(TAG, "explode parts=${stage.explode.partCount}")
                 for (line in stage.explode.attachLog) Log.i(TAG, "EXPLODE_DIR $line")
-                if (debug) modelBounds(model, model)?.let { (lo, hi) ->
-                    // Test aiming (debug only): the model's 8 bound corners in model space.
-                    for (i in 0 until 8) {
-                        val c = Vector3(if (i and 1 == 0) lo.x else hi.x, if (i and 2 == 0) lo.y else hi.y, if (i and 4 == 0) lo.z else hi.z)
-                        Log.i(TAG, "CORNER $i model=%.4f,%.4f,%.4f".format(c.x, c.y, c.z))
+                if (debug) {
+                    modelBounds(model, model)?.let { (lo, hi) ->
+                        // Test aiming (debug only): the model's 8 bound corners in model space.
+                        for (i in 0 until 8) {
+                            val c =
+                                Vector3(
+                                    if (i and 1 == 0) lo.x else hi.x,
+                                    if (i and 2 == 0) lo.y else hi.y,
+                                    if (i and 4 == 0) lo.z else hi.z
+                                )
+                            Log.i(TAG, "CORNER $i model=%.4f,%.4f,%.4f".format(c.x, c.y, c.z))
+                        }
                     }
                 }
             }
 
             fun root(model: Entity) {
                 model.setName("model")
-                model.components.set(TransformComponent().apply {
-                    setPosition(ANCHOR); setScaleVector(Vector3(stage.scale)); setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
-                }); stage.placePos = ANCHOR
+                model.components.set(
+                    TransformComponent().apply {
+                        setPosition(ANCHOR)
+                        setScaleVector(Vector3(stage.scale))
+                        setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
+                    }
+                )
+                stage.placePos = ANCHOR
                 model.enabled = true
             }
 
@@ -843,19 +1007,30 @@ fun HomeStage() {
             stage.openLocal = { f ->
                 stage.fit = 0f
                 val r = open(f, name = f.nameWithoutExtension)
-                if (r == null) false else { placeParts(r.first, r.second, null); true }
+                if (r == null) {
+                    false
+                } else {
+                    placeParts(r.first, r.second, null)
+                    true
+                }
             }
             val installed = ctx.packageManager.getPackageInfo(ctx.packageName, 0).lastUpdateTime
             stage.openBundled = { id ->
                 val f = File(ctx.getExternalFilesDir(null), "gallery/$id")
                 withContext(Dispatchers.IO) {
-                    if (!f.isFile || f.lastModified() < installed) {  // re-copy after an app update, else an older cached asset outlives the APK
+                    // re-copy after an app update, else an older cached asset outlives the APK
+                    if (!f.isFile || f.lastModified() < installed) {
                         f.parentFile?.mkdirs()
                         ctx.assets.open("gallery/$id").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
                     }
                 }
                 val r = open(f, name = id.removeSuffix(".glb"))
-                if (r == null) false else { placeParts(r.first, r.second, null); true }
+                if (r == null) {
+                    false
+                } else {
+                    placeParts(r.first, r.second, null)
+                    true
+                }
             }
 
             stage.loadPrevious = { id ->
@@ -863,7 +1038,8 @@ fun HomeStage() {
                 (if (id.startsWith(RAW)) Revision.of(id.removePrefix(RAW)) else Revision.previousOf(id))?.let { prev ->
                     val f = File(ctx.getExternalFilesDir(null), "gallery/${prev.file}")
                     withContext(Dispatchers.IO) {
-                        if (!f.isFile || f.lastModified() < installed) {  // re-copy after an app update, else an older cached asset outlives the APK
+                        // re-copy after an app update, else an older cached asset outlives the APK
+                        if (!f.isFile || f.lastModified() < installed) {
                             f.parentFile?.mkdirs()
                             ctx.assets.open("gallery/${prev.file}").use { i -> f.outputStream().use { o -> i.copyTo(o) } }
                         }
@@ -919,7 +1095,10 @@ private val hmd by lazy { HMDTrackingProvider().also { Log.i(TAG, "INSPECT_HMD s
 
 /** Latest head pose, waiting up to ~2 s for the tracker's first sample. */
 private suspend fun headPose(): Pair<Vector3, Quat>? {
-    repeat(40) { hmd.latestData?.hmdPose?.let { return it.position to it.rotation }; delay(50) }
+    repeat(40) {
+        hmd.latestData?.hmdPose?.let { return it.position to it.rotation }
+        delay(50)
+    }
     return null
 }
 
@@ -952,11 +1131,26 @@ private fun FloatArray.fmt() = "%.0f,%.0f,%.0f,%.0f".format(this[0], this[1], th
  * frame height and lifts it into the same clear space it opens in. The section plane goes through the model's own
  * point at [frac] of its height.
  */
-private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Float, pitch: Float, applyPlane: (Float, String) -> Unit, fitCut: Boolean = false, plane: Float = Float.NaN, clearPlane: () -> Unit) {
-    val model = model ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-model"); return }
+private suspend fun Stage.inspectInPlace(
+    section: Boolean,
+    frac: Float,
+    grow: Float,
+    pitch: Float,
+    applyPlane: (Float, String) -> Unit,
+    fitCut: Boolean = false,
+    plane: Float = Float.NaN,
+    clearPlane: () -> Unit
+) {
+    val model = model ?: run {
+        Log.w(TAG, "INSPECT_DONE ok=false why=no-model")
+        return
+    }
     val world = world ?: return
     // wide2 F1: the inspect view keeps the locked anchor pose (true scale, yaw 30, no tilt); grow and pitch are ignored.
-    val f = anchorModel(model, world, scale) ?: run { Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds"); return }
+    val f = anchorModel(model, world, scale) ?: run {
+        Log.w(TAG, "INSPECT_DONE ok=false why=no-bounds")
+        return
+    }
     val s = f.scale
     delay(400)
     // INSPECT_FRAME and the plane come from the bounds read after the move, not the pre-move ones (round 2 bug).
@@ -978,14 +1172,22 @@ private suspend fun Stage.inspectInPlace(section: Boolean, frac: Float, grow: Fl
     if (!section || inspectPlane.isNaN() || fitCut) inspectPlane = if (fitCut && !plane.isNaN()) plane else wy - PORTAL_POS.y
     val y = inspectPlane
     if (section) applyPlane(y, "inspect") else clearPlane()
-    Log.i(TAG, "INSPECT_DONE ok=true section=$section frac=%.2f worldY=%.4f bracketY=%.4f box=%.3f,%.3f,%.3f..%.3f,%.3f,%.3f plane=%.4f readback=%.4f scale=%.5f grow=%.2f pitch=%.0f z=%.3f".format(
-        frac, wy, bracketY, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, y, this.section?.readbackY() ?: Float.NaN, s, grow, pitch, f.pos.z))
+    Log.i(
+        TAG,
+        (
+            "INSPECT_DONE ok=true section=$section frac=%.2f worldY=%.4f bracketY=%.4f box=%.3f,%.3f,%.3f..%.3f,%.3f,%.3f " +
+                "plane=%.4f readback=%.4f scale=%.5f grow=%.2f pitch=%.0f z=%.3f"
+            ).format(
+            frac, wy, bracketY, lo.x, lo.y, lo.z, hi.x, hi.y, hi.z, y, this.section?.readbackY() ?: Float.NaN, s, grow, pitch, f.pos.z
+        )
+    )
 }
 
 private fun readExtra(ctx: android.content.Context, name: String): String? =
     runCatching { File(ctx.getExternalFilesDir(null), name).readText().trim() }.getOrNull()
 
 private const val BOX_MARGIN = 0.15f
+
 /** Gap (m) kept between the model's nearest point and the portal window. */
 private const val PORTAL_CLEAR = 0.03f
 
@@ -993,21 +1195,28 @@ private const val PORTAL_CLEAR = 0.03f
 /** Plane height measured by the section-off call, reused by the section-on call. */
 private var inspectPlane = Float.NaN
 private const val INSPECT_GROW = 1f
+
 /** Debug-only turn of the inspect view (degrees); DEBUG_INSPECT --ef yaw sets it, default 30 as before. */
 private const val INSPECT_YAW = 30f
 private var inspectYaw = INSPECT_YAW
+
 /** Debug-only framing for capture (DEBUG_INSPECT --ef cx/cy screen px of the box centre, --ef dist metres); NaN keeps the defaults. */
 private var inspectCx = Float.NaN
 private var inspectCy = Float.NaN
 private var inspectDist = Float.NaN
+
 /** Model box height as a fraction of the frame in the inspect view (explode adds a little on top). */
-private const val INSPECT_SPAN = 0.315f  // 25% smaller than 0.42: the bottle sits left of the window with clear room
+private const val INSPECT_SPAN = 0.315f // 25% smaller than 0.42: the bottle sits left of the window with clear room
+
 /** Widest the model box may be, as a fraction of the frame width; the box reads ~2x the drawn model (r5c stills), so 0.9 draws ~45%. */
 private const val FRAME_MAX_W = 0.9f
+
 /** Screen row (px) of the model box centre: middle of the clear space under the panels (bottom ~1050 px). */
 private const val FRAME_CY = 1590f
+
 /** Screen row (px) of the box base when the cut is placed on a given plane height (debug fitcut + plane) */
 private const val FIT_BOTTOM = 2150f
+
 /** Default eye for framing; the emulator camera sits here looking down -z. */
 private val EYE = Vector3(0f, 1.6f, 0f)
 
@@ -1018,33 +1227,41 @@ private class Framed(val lo: Vector3, val hi: Vector3, val pos: Vector3, val sca
  * bounds at that rotation and scale, then translates only, so the pose is the same on every open and every take.
  */
 private fun anchorModel(model: Entity, world: Entity, s0: Float): Framed? {
-    model.components.set(TransformComponent().apply {
-        setPosition(ANCHOR); setScaleVector(Vector3(s0)); setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
-    })
+    model.components.set(
+        TransformComponent().apply {
+            setPosition(ANCHOR)
+            setScaleVector(Vector3(s0))
+            setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
+        }
+    )
     val (lo, hi) = modelBounds(model, world) ?: return null
     val d = Vector3(ANCHOR.x - (lo.x + hi.x) / 2f, ANCHOR.y - lo.y, ANCHOR.z - (lo.z + hi.z) / 2f)
     val p = Vector3(ANCHOR.x + d.x, ANCHOR.y + d.y, ANCHOR.z + d.z)
-    model.components.set(TransformComponent().apply {
-        setPosition(p); setScaleVector(Vector3(s0)); setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
-    })
+    model.components.set(
+        TransformComponent().apply {
+            setPosition(p)
+            setScaleVector(Vector3(s0))
+            setEulerAngles(EulerAngles(0f, ANCHOR_YAW, 0f))
+        }
+    )
     fun moved(v: Vector3) = Vector3(v.x + d.x, v.y + d.y, v.z + d.z)
     Log.i(TAG, "ANCHOR_POSE pos=%.4f,%.4f,%.4f scale=%.5f".format(p.x, p.y, p.z, s0))
     return Framed(moved(lo), moved(hi), p, s0)
 }
 private const val INSPECT_PITCH = 40f
+
 /** Emulator frame (px) and focal length (px) for the INSPECT_FRAME projection. */
 private const val FRAME_W = 2160f
 private const val FRAME_H = 2158f
 private const val INSPECT_FOCAL = 1625f
 private const val INSPECT_FRAC = 0.5f
 
-
 /** Stage-space min/max of every part's de-quantized vertex bounds (8 corners each), or null. */
 private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
     var lo: Vector3? = null
     var hi: Vector3? = null
     fun visit(e: Entity) {
-        if (!e.enabled) return  // hidden v1 parts under Compare would stretch the box
+        if (!e.enabled) return // hidden v1 parts under Compare would stretch the box
         MeasureController.trueBounds(e)?.let { (a, b) ->
             for (i in 0 until 8) {
                 val c = Vector3(if (i and 1 == 0) a.x else b.x, if (i and 2 == 0) a.y else b.y, if (i and 4 == 0) a.z else b.z)
@@ -1067,14 +1284,18 @@ private fun modelBounds(model: Entity, world: Entity): Pair<Vector3, Vector3>? {
  */
 private fun stageBox(model: Pair<Vector3, Vector3>?): Triple<Float, Float, Float> {
     val pts = mutableListOf(
-        Vector3(-0.7f, PORTAL_POS.y - 0.7f, PORTAL_POS.z), Vector3(0.7f, PORTAL_POS.y + 0.7f, PORTAL_POS.z),
+        Vector3(-0.7f, PORTAL_POS.y - 0.7f, PORTAL_POS.z),
+        Vector3(0.7f, PORTAL_POS.y + 0.7f, PORTAL_POS.z),
         // Dashboard corners at its setup size (dp = mm, scaled by PANEL_W0 / DASH_W).
         Vector3(PANEL_POS.x - PANEL_W0 / 2000f, PANEL_POS.y - PANEL_W0 * DASH_H / DASH_W / 2000f, PANEL_POS.z),
         Vector3(PANEL_POS.x + PANEL_W0 / 2000f, PANEL_POS.y + PANEL_W0 * DASH_H / DASH_W / 2000f, PANEL_POS.z),
         Vector3(BACKDROP_POS.x - BACKDROP_W / 2f, BACKDROP_POS.y + BACKDROP_H / 2f, BACKDROP_POS.z),
         Vector3(BACKDROP_POS.x + BACKDROP_W / 2f, FLOOR_POS.y, FLOOR_POS.z + FLOOR_D / 2f)
     )
-    model?.let { pts += it.first; pts += it.second }
+    model?.let {
+        pts += it.first
+        pts += it.second
+    }
     val cy = PORTAL_POS.y
     val cz = PORTAL_POS.z
     val w = 2f * (pts.maxOf { kotlin.math.abs(it.x) } + BOX_MARGIN)

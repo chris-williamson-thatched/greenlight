@@ -2,7 +2,6 @@ package ai.thatched.greenlight.core.data
 
 import ai.thatched.greenlight.core.model.AiFinding
 import ai.thatched.greenlight.core.model.AiReview
-import ai.thatched.greenlight.core.model.GlbMetadata
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -20,22 +19,39 @@ import java.net.URL
  */
 class AiReviewClient(private val endpoint: String, private val cache: OfflineReviewCache) {
     /** Why the last online try fell back to the cache, for the debug log. */
-    var lastError: String? = null; private set
+    var lastError: String? = null
+        private set
 
     @Serializable private data class Meta(
-        val generator: String?, val copyright: String?, val licence: String?,
-        val triangleCount: Long, val meshCount: Int, val nodeCount: Int
+        val generator: String?,
+        val copyright: String?,
+        val licence: String?,
+        val triangleCount: Long,
+        val meshCount: Int,
+        val nodeCount: Int
     )
+
     @Serializable private data class Measure(val label: String, val metres: Double)
+
     @Serializable data class Box(val part: String, val min: List<Double>, val max: List<Double>)
+
     @Serializable private data class Request(
-        val asset: String, val sha256: String, val metadata: Meta, val parts: List<String>, val measurements: List<Measure>,
+        val asset: String,
+        val sha256: String,
+        val metadata: Meta,
+        val parts: List<String>,
+        val measurements: List<Measure>,
         val bounds: List<Box>
     )
+
     @Serializable private data class Defect(val part: String, val issue: String, val severity: String, val partKnown: Boolean)
+
     @Serializable private data class Reply(val defects: List<Defect>, val scale: String, val licence: String, val model: String? = null)
 
-    private val json = Json { ignoreUnknownKeys = true; explicitNulls = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = true
+    }
 
     /** Returns null when the Worker is unreachable and nothing is cached. [offline] skips the network. */
     fun review(name: String, glb: ByteArray, measurementsCm: List<Pair<String, Float>>, offline: Boolean = false): AiReview? {
@@ -44,7 +60,8 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
             val m = GlbMetadataParser.parse(glb)
             val bounds = runCatching { partBounds(glb, name) }.getOrDefault(emptyList())
             val req = Request(
-                name, sha,
+                name,
+                sha,
                 Meta(m.generator, m.copyright, m.licence, m.triangleCount, m.meshCount, m.nodeCount),
                 (partNames(glb) + bounds.map { it.part }).distinct().ifEmpty { listOf(name) },
                 measurementsCm.map { Measure(it.first, it.second / 100.0) },
@@ -65,8 +82,14 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
         return json.decodeFromString<Reply>(cached).toModel("cache")
     }
 
-    private fun Reply.toModel(source: String) =
-        AiReview(defects.map { AiFinding(it.part, it.issue, it.severity, it.partKnown) }, scale, licence, if (model == null) source else "$source · Claude $model")
+    private fun Reply.toModel(source: String) = AiReview(
+        defects.map {
+            AiFinding(it.part, it.issue, it.severity, it.partKnown)
+        },
+        scale,
+        licence,
+        if (model == null) source else "$source · Claude $model"
+    )
 
     private fun post(body: String): String {
         val c = URL(endpoint).openConnection() as HttpURLConnection
@@ -119,7 +142,8 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
                 )
             }
             fun mul(a: DoubleArray, b: DoubleArray) = DoubleArray(16) { i ->
-                val c = i / 4; val r = i % 4
+                val c = i / 4
+                val r = i % 4
                 (0..3).sumOf { k -> a[k * 4 + r] * b[c * 4 + k] }
             }
             val out = LinkedHashMap<String, Box>()
@@ -130,16 +154,21 @@ class AiReviewClient(private val endpoint: String, private val cache: OfflineRev
                 val name = n["name"]?.jsonPrimitive?.content ?: owner
                 val mesh = n["mesh"]?.jsonPrimitive?.content?.toInt()
                 if (name != null && mesh != null && meshes != null && acc != null) {
-                    val lo = DoubleArray(3) { Double.MAX_VALUE }; val hi = DoubleArray(3) { -Double.MAX_VALUE }
+                    val lo = DoubleArray(3) { Double.MAX_VALUE }
+                    val hi = DoubleArray(3) { -Double.MAX_VALUE }
                     meshes[mesh].jsonObject["primitives"]?.jsonArray?.forEach { p ->
                         val a = p.jsonObject["attributes"]?.jsonObject?.get("POSITION")?.jsonPrimitive?.content?.toInt()
                         val pa = a?.let { acc[it].jsonObject }
-                        val mn = nums(pa?.get("min")); val mx = nums(pa?.get("max"))
-                        if (mn != null && mx != null) for (corner in 0..7) {
-                            val v = DoubleArray(3) { k -> if (corner shr k and 1 == 0) mn[k] else mx[k] }
-                            for (k in 0..2) {
-                                val w = m[k] * v[0] + m[4 + k] * v[1] + m[8 + k] * v[2] + m[12 + k]
-                                lo[k] = minOf(lo[k], w); hi[k] = maxOf(hi[k], w)
+                        val mn = nums(pa?.get("min"))
+                        val mx = nums(pa?.get("max"))
+                        if (mn != null && mx != null) {
+                            for (corner in 0..7) {
+                                val v = DoubleArray(3) { k -> if (corner shr k and 1 == 0) mn[k] else mx[k] }
+                                for (k in 0..2) {
+                                    val w = m[k] * v[0] + m[4 + k] * v[1] + m[8 + k] * v[2] + m[12 + k]
+                                    lo[k] = minOf(lo[k], w)
+                                    hi[k] = maxOf(hi[k], w)
+                                }
                             }
                         }
                     }

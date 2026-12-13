@@ -18,8 +18,13 @@ import org.junit.Test
 
 class BuildIssueMarkdownTest {
     private val asset = AssetInfo(
-        "SheenChair", "/g/SheenChair.glb", 4_300_000, "0123456789abcdef",
-        GlbMetadata("Blender", "Wayfair", "CC-BY 4.0", 12_000, 4, 6, emptyList(), emptyList()), 400, 900
+        "SheenChair",
+        "/g/SheenChair.glb",
+        4_300_000,
+        "0123456789abcdef",
+        GlbMetadata("Blender", "Wayfair", "CC-BY 4.0", 12_000, 4, 6, emptyList(), emptyList()),
+        400,
+        900
     )
 
     @Test fun issueCarriesEverySection() {
@@ -41,10 +46,17 @@ class BuildIssueMarkdownTest {
     @Test fun onlyKeptAiFindingsExport() {
         val r = Review(asset)
         // Caller-supplied Kept is ignored: setAi always starts findings Proposed.
-        r.setAi(AiReview(listOf(
-            AiFinding("Hinge_Left", "invented hinge", "high", partKnown = false, state = AiFindingState.Kept),
-            AiFinding("leg.left", "leg pokes through", "medium", partKnown = true)
-        ), "plausible", "CC-BY 4.0", "online"))
+        r.setAi(
+            AiReview(
+                listOf(
+                    AiFinding("Hinge_Left", "invented hinge", "high", partKnown = false, state = AiFindingState.Kept),
+                    AiFinding("leg.left", "leg pokes through", "medium", partKnown = true)
+                ),
+                "plausible",
+                "CC-BY 4.0",
+                "online"
+            )
+        )
         assertFalse(BuildIssueMarkdown.build(r).body.contains("Hinge_Left"))
         assertFalse(r.keepAi(5))
         assertTrue(r.keepAi(1))
@@ -67,7 +79,9 @@ class BuildIssueMarkdownTest {
         val d = BuildIssueMarkdown.build(Review(asset.copy(sha256 = sha, metadata = bare)))
         assertTrue(d.body, d.body.contains("Licence: CC0-1.0 (SheenChair, Eric Chadwick / Wayfair)"))
         // An edited copy (other hash) is not covered by the table.
-        assertTrue(BuildIssueMarkdown.build(Review(asset.copy(sha256 = sha.replace('f', 'e'), metadata = bare))).body.contains("Licence: unknown"))
+        assertTrue(
+            BuildIssueMarkdown.build(Review(asset.copy(sha256 = sha.replace('f', 'e'), metadata = bare))).body.contains("Licence: unknown")
+        )
     }
 
     @Test fun greenlitLabel() {

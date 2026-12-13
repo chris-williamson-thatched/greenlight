@@ -38,10 +38,19 @@ fun ExportReportWindow(count: Int, status: String, onExport: () -> Unit, buttonM
             buttonModifier
                 .background(Color(if (count > 0) Brand.accent else Brand.line), RoundedCornerShape(12.dp))
                 .pointerInput(Unit) { detectTapGestures { onExport() } }
-                .semantics(mergeDescendants = true) { role = Role.Button; onClick { onExport(); true } }
+                .semantics(mergeDescendants = true) {
+                    role = Role.Button
+                    onClick {
+                        onExport()
+                        true
+                    }
+                }
                 .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
-            BasicText("Export $count issue${if (count == 1) "" else "s"}", style = TextStyle(Color(if (count > 0) Brand.bg else Brand.muted), 21.sp))
+            BasicText(
+                "Export $count issue${if (count == 1) "" else "s"}",
+                style = TextStyle(Color(if (count > 0) Brand.bg else Brand.muted), 21.sp)
+            )
         }
         BasicText(status, style = TextStyle(Color(Brand.muted), 21.sp), modifier = Modifier.padding(start = 14.dp))
     }

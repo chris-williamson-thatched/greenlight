@@ -68,15 +68,13 @@ class Review(val asset: AssetInfo) {
     val ai: AiReview? get() = aiRef.get()
     val aiFindings: List<AiFinding> get() = aiRef.get()?.findings.orEmpty()
 
-    fun stamp(verdict: Verdict, atMillis: Long): Boolean =
-        state.compareAndSet(ReviewStatus.Open, ReviewStatus.Stamped(verdict, atMillis))
+    fun stamp(verdict: Verdict, atMillis: Long): Boolean = state.compareAndSet(ReviewStatus.Open, ReviewStatus.Stamped(verdict, atMillis))
 
     fun addNote(note: ReviewNote) = synchronized(noteList) { noteList.add(note) }
     fun addMeasurement(m: Measurement) = synchronized(measureList) { measureList.add(m) }
 
     /** Replaces the AI result; every finding is reset to Proposed whatever the caller passed. */
-    fun setAi(review: AiReview) =
-        aiRef.set(review.copy(findings = review.findings.map { it.copy(state = AiFindingState.Proposed) }))
+    fun setAi(review: AiReview) = aiRef.set(review.copy(findings = review.findings.map { it.copy(state = AiFindingState.Proposed) }))
 
     /** Human Keep on finding [index]; returns false when there is no such finding. */
     fun keepAi(index: Int): Boolean {

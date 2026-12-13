@@ -38,6 +38,7 @@ private val Ink = Color(Brand.ink)
 private val OnAccent = Color(Brand.bg)
 private val Muted = Color(Brand.muted)
 private val Highlight = Color(Brand.highlight)
+
 // Revision diff legend: the same status tokens the 3D tints are made from.
 private val Added = Color(Brand.success)
 private val Changed = Color(Brand.warn)
@@ -71,23 +72,30 @@ fun ReviewControlWindow(
     // Debug builds: log each slider's bounds and every press in panel px, so test drivers can map panel -> screen
     // from logged positions (no image search).
     var root: LayoutCoordinates? = null
-    fun bounds(name: String): Modifier =
-        if (debugLog == null) Modifier
-        else Modifier.onGloballyPositioned { c ->
+    fun bounds(name: String): Modifier = if (debugLog == null) {
+        Modifier
+    } else {
+        Modifier.onGloballyPositioned { c ->
             root?.takeIf { it.isAttached }?.localBoundingBoxOf(c)?.let { b ->
                 debugLog("SLIDER_BOUNDS name=$name l=%.1f t=%.1f r=%.1f b=%.1f".format(b.left, b.top, b.right, b.bottom))
             }
         }
+    }
     Column(
         modifier
             .then(
-                if (debugLog == null) Modifier
-                else Modifier.onGloballyPositioned { root = it }.pointerInput(Unit) {
-                    awaitPointerEventScope {
-                        while (true) {
-                            val e = awaitPointerEvent(PointerEventPass.Initial)
-                            e.changes.firstOrNull { it.pressed && !it.previousPressed }?.let {
-                                debugLog("PANEL_TAP x=%.1f y=%.1f w=%d h=%d".format(it.position.x, it.position.y, size.width, size.height))
+                if (debugLog == null) {
+                    Modifier
+                } else {
+                    Modifier.onGloballyPositioned { root = it }.pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val e = awaitPointerEvent(PointerEventPass.Initial)
+                                e.changes.firstOrNull { it.pressed && !it.previousPressed }?.let {
+                                    debugLog(
+                                        "PANEL_TAP x=%.1f y=%.1f w=%d h=%d".format(it.position.x, it.position.y, size.width, size.height)
+                                    )
+                                }
                             }
                         }
                     }
@@ -100,7 +108,11 @@ fun ReviewControlWindow(
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             BasicText("Section $planeLabel", style = TextStyle(Ink, 21.sp), modifier = Modifier.width(150.dp))
-            FractionSlider(planeFraction, onPlaneFraction, Modifier.weight(1f).then(bounds("section")))  // fills what the label and Flip leave, so Flip never wraps
+            FractionSlider(
+                planeFraction,
+                onPlaneFraction,
+                Modifier.weight(1f).then(bounds("section"))
+            ) // fills what the label and Flip leave, so Flip never wraps
             Box(
                 Modifier.padding(start = 14.dp)
                     .background(if (flipped) Accent else Track, RoundedCornerShape(12.dp))
@@ -116,7 +128,12 @@ fun ReviewControlWindow(
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             BasicText("Part", style = TextStyle(Muted, 21.sp), modifier = Modifier.width(150.dp))
-            BasicText(prettyPartName(selectedLabel).ifEmpty { "point at a part" }, style = TextStyle(if (selectedLabel.isEmpty()) Muted else Highlight, 22.sp))
+            BasicText(
+                prettyPartName(selectedLabel).ifEmpty {
+                    "point at a part"
+                },
+                style = TextStyle(if (selectedLabel.isEmpty()) Muted else Highlight, 22.sp)
+            )
         }
         if (canCompare) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -130,10 +147,12 @@ fun ReviewControlWindow(
                 }
             }
             // Own row, one line each: beside the button the three labels wrapped mid-word (owner-M6).
-            if (compareOn) Row(verticalAlignment = Alignment.CenterVertically) {
-                Legend(Added, "Added ${diffCounts.first}")
-                Legend(Changed, "Changed ${diffCounts.second}")
-                Legend(Removed, "Removed ${diffCounts.third}")
+            if (compareOn) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Legend(Added, "Added ${diffCounts.first}")
+                    Legend(Changed, "Changed ${diffCounts.second}")
+                    Legend(Removed, "Removed ${diffCounts.third}")
+                }
             }
         }
         BasicText(measureLabel, style = TextStyle(Accent, 30.sp))
@@ -173,5 +192,11 @@ fun FractionSlider(value: Float, onValue: (Float) -> Unit, modifier: Modifier = 
 /** On-screen part name from a raw model node name: "Mount_Bracket" -> "Mount bracket". Matching keeps the raw name. */
 fun prettyPartName(raw: String): String {
     val words = raw.replace('_', ' ').replace(Regex("(?<=[a-z])(?=[A-Z])"), " ").trim().split(Regex("\\s+")).filter { it.isNotEmpty() }
-    return words.mapIndexed { i, w -> if (i == 0) w.replaceFirstChar { it.uppercase() } else if (w.length > 1 && w.all { it.isUpperCase() || it.isDigit() }) w else w.lowercase() }.joinToString(" ")
+    return words.mapIndexed { i, w ->
+        if (i == 0) {
+            w.replaceFirstChar {
+                it.uppercase()
+            }
+        } else if (w.length > 1 && w.all { it.isUpperCase() || it.isDigit() }) w else w.lowercase()
+    }.joinToString(" ")
 }

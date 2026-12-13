@@ -24,14 +24,20 @@ import com.pico.spatial.core.math.Vector3
  */
 class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
     private val addMat: Material = mat(BrandTokens.Dark.success, 1f)
+
     // The changed shell is see-through (lit, depth not written): the emulator renderer ignores the ghost's
     // depthTest(false) and draw order (round 5 dump: ghost in place inside the shell, red material set, unseen).
     private val changeMat: Material = runCatching {
         PhysicallyBasedMaterial.create(BlendingMode.TRANSPARENT).apply {
-            setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.warn, 1f)); setRoughness(0.6f); setMetallic(0f)
-            setOpacity(SHELL); setDepthWrite(false); toGlobal()
+            setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.warn, 1f))
+            setRoughness(0.6f)
+            setMetallic(0f)
+            setOpacity(SHELL)
+            setDepthWrite(false)
+            toGlobal()
         } as Material
     }.getOrElse { mat(BrandTokens.Dark.warn, 1f) }
+
     // Removed parts usually sit inside the v2 shell: the ghost skips the depth test and blends at GHOST
     // opacity. Without a draw order the opaque shell is drawn after it and paints it out (round 5 dump:
     // ghost enabled, in place, ghost material set, yet unseen), so v2 parts and the ghost share one
@@ -39,21 +45,33 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
     private val ghostMat: Material = runCatching {
         PhysicallyBasedMaterial.create(BlendingMode.TRANSPARENT).apply {
             val red = GazeAndRayHighlighter.token(BrandTokens.Dark.error, 1f)
-            setBaseColor(red); setEmissiveColor(red); setRoughness(0.6f); setMetallic(0f)
-            setOpacity(GHOST); setDepthTest(false); setDepthWrite(false); toGlobal()
+            setBaseColor(red)
+            setEmissiveColor(red)
+            setRoughness(0.6f)
+            setMetallic(0f)
+            setOpacity(GHOST)
+            setDepthTest(false)
+            setDepthWrite(false)
+            toGlobal()
         } as Material
     }.getOrElse {
         UnlitMaterial.create().apply {
             setBaseColor(GazeAndRayHighlighter.token(BrandTokens.Dark.error, 1f))
             setBlendingMode(BlendingMode.TRANSPARENT)
-            setOpacity(GHOST); setDepthTest(false); setDepthWrite(false); toGlobal()
+            setOpacity(GHOST)
+            setDepthTest(false)
+            setDepthWrite(false)
+            toGlobal()
         }
     }
 
     private var v1: Entity? = null
-    var added = 0; private set
-    var changed = 0; private set
-    var removed = 0; private set
+    var added = 0
+        private set
+    var changed = 0
+        private set
+    var removed = 0
+        private set
     val active: Boolean get() = v1 != null
 
     /**
@@ -80,7 +98,9 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
         val diff = RevisionDiff(oldNodes, newNodes)
         while (!diff.step(BUDGET)) withFrameNanos { }
         if (v1 !== old) return false
-        added = diff.added; changed = diff.changed; removed = diff.removedCount
+        added = diff.added
+        changed = diff.changed
+        removed = diff.removedCount
         for (i in newNodes.indices) {
             if (diff.newKind[i] == RevisionDiff.Kind.CHANGED) Log.i(TAG, "DIFF_PART changed=${newNodes[i].path} why=${diff.why(i)}")
             val p = hl.partOf(newMeshes[i]).takeIf { it >= 0 } ?: continue
@@ -117,13 +137,17 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
         hl.clearTints()
         hl.dropAdopted()
         runCatching { old.destroy() }
-        added = 0; changed = 0; removed = 0
+        added = 0
+        changed = 0
+        removed = 0
     }
 
     /** The model (and v1 under it) is already destroyed: forget the state, destroy nothing. */
     fun forget() {
         v1 = null
-        added = 0; changed = 0; removed = 0
+        added = 0
+        changed = 0
+        removed = 0
     }
 
     // Evidence for "the ghost is missing": enabled chain, world bounds and material of a removed part.
@@ -142,7 +166,16 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
         val mc = e.components.get(ModelComponent::class.java)
         val mats = runCatching { (0 until mc!!.materials.size).joinToString { k -> mc.materials.get(k)?.javaClass?.simpleName ?: "null" } }
             .getOrElse { "err:${it.javaClass.simpleName}" }
-        Log.i(TAG, "GHOST_DUMP name=${e.getName()} chain=$chain wb=${lo?.let { "%.3f,%.3f,%.3f".format(it.x, it.y, it.z) }}..${hi?.let { "%.3f,%.3f,%.3f".format(it.x, it.y, it.z) }} mats=$mats")
+        Log.i(
+            TAG,
+            "GHOST_DUMP name=${e.getName()} chain=$chain wb=${lo?.let {
+                "%.3f,%.3f,%.3f".format(
+                    it.x,
+                    it.y,
+                    it.z
+                )
+            }}..${hi?.let { "%.3f,%.3f,%.3f".format(it.x, it.y, it.z) }} mats=$mats"
+        )
     }
 
     // Same walk as the highlighter's collect(), so the order of parts matches.
@@ -158,7 +191,10 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
         var t0 = System.nanoTime()
         for (i in meshes.indices) {
             out += node(meshes[i], root, paths[i])
-            if (System.nanoTime() - t0 > BUDGET) { withFrameNanos { }; t0 = System.nanoTime() }
+            if (System.nanoTime() - t0 > BUDGET) {
+                withFrameNanos { }
+                t0 = System.nanoTime()
+            }
         }
         return out
     }
@@ -199,8 +235,10 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
     companion object {
         private const val TAG = "Greenlight"
         private const val BUDGET = 4_000_000L
+
         /** Opacity of the removed-part ghost: see-through red, so it reads as "gone", not as a part. */
         private const val GHOST = 0.6f
+
         /** Opacity of a changed shell, so a removed part inside it shows through. */
         private const val SHELL = 0.55f
         private val ZERO = Vector3(0f, 0f, 0f)
@@ -210,8 +248,16 @@ class RevisionDiffOverlay(private val hl: GazeAndRayHighlighter) {
         // Lit, so a tinted part keeps its shading and reads as a shape, not a flat cut-out.
         private fun mat(v: Long, f: Float): Material = runCatching {
             PhysicallyBasedMaterial.create(BlendingMode.OPAQUE).apply {
-                setBaseColor(GazeAndRayHighlighter.token(v, f)); setRoughness(0.6f); setMetallic(0f); toGlobal()
+                setBaseColor(GazeAndRayHighlighter.token(v, f))
+                setRoughness(0.6f)
+                setMetallic(0f)
+                toGlobal()
             } as Material
-        }.getOrElse { UnlitMaterial.create().apply { setBaseColor(GazeAndRayHighlighter.token(v, f)); toGlobal() } }
+        }.getOrElse {
+            UnlitMaterial.create().apply {
+                setBaseColor(GazeAndRayHighlighter.token(v, f))
+                toGlobal()
+            }
+        }
     }
 }
