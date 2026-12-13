@@ -37,6 +37,11 @@ android {
             )
         }
     }
+    // Reproducible release: AGP otherwise adds an encrypted (randomised) dependency block to the APK signing block.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = false
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
